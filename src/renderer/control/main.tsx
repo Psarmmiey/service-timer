@@ -47,6 +47,7 @@ import { useChime } from "./chime";
 import { isLateStart, isLiveView, MINUTE_MS, planWhenLabel, plannedStartOf, send } from "./common";
 import { PlanEditorDialog, type PlanRequest } from "./plan-editor";
 import { ReportsDialog } from "./reports-dialog";
+import { StreamView } from "./stream-view";
 import { SettingsDialog, type Section as SettingsSection } from "./settings-dialog";
 import { useTheme } from "./theme";
 import { Walkthrough } from "./walkthrough";
@@ -409,6 +410,14 @@ function ControlApp() {
   // Menu bar items (File, Timer, Help) arrive here so they can open this window's dialogs.
   const [planRequest, setPlanRequest] = useState<PlanRequest | undefined>(undefined);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // Timer or Stream (the vMix console), remembered on this laptop.
+  const [screen, setScreen] = useState<"timer" | "stream">(() => (localStorage.getItem("st-screen") === "stream" ? "stream" : "timer"));
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
+  const chooseScreen = (next: "timer" | "stream") => {
+    setScreen(next);
+    localStorage.setItem("st-screen", next);
+  };
   const [reportsOpen, setReportsOpen] = useState(false);
   const [reportId, setReportId] = useState<string | undefined>(undefined);
   const openReports = (id?: string) => {
@@ -497,6 +506,8 @@ function ControlApp() {
         send({ type: "clearMessage" });
         return;
       }
+      // The timer's single keys stay quiet on the Stream screen, so they can't surprise anyone.
+      if (screenRef.current === "stream") return;
       // Shortcuts never fire while typing, inside a dialog, with modifiers or on key repeat.
       if (isTyping(target) || inDialog() || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
       if (ownsKeys(target) && (key === " " || key.startsWith("arrow"))) return;
@@ -587,6 +598,22 @@ function ControlApp() {
       <main className="flex h-full min-h-0 flex-col bg-zinc-50 text-zinc-950">
         <header className="flex h-[52px] shrink-0 items-center gap-3 border-b border-zinc-200 bg-white px-4">
           <div className="flex items-center gap-2 text-sm font-bold"><Clock3 className="size-5" /> Service Timer</div>
+          <div className="flex rounded-md border border-zinc-200 p-0.5" role="tablist" aria-label="Screen">
+            {(["timer", "stream"] as const).map((key) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={screen === key}
+                className={`rounded px-2.5 py-1 text-xs font-medium ${screen === key ? "bg-zinc-950 text-zinc-50" : "text-zinc-600 hover:bg-zinc-100"}`}
+                onClick={() => chooseScreen(key)}
+              >
+                {key === "timer" ? "Timer" : "Stream"}
+                {key === "stream" && state.vmix.enabled && !state.vmix.connected ? <span className="ml-1 inline-block size-1.5 rounded-full bg-amber-500 align-middle" aria-label="vMix not connected" /> : null}
+                {key === "stream" && state.vmix.state?.streaming ? <span className="ml-1 inline-block size-1.5 rounded-full bg-red-600 align-middle" aria-label="On air" /> : null}
+              </button>
+            ))}
+          </div>
           <div className="h-6 w-px bg-zinc-200" />
           <Button size="sm" className="font-medium" onClick={() => setPlansOpen(true)}>{state.plan.name} · {planWhenLabel(state.plan)}</Button>
           <div className="flex items-center gap-2" data-tour="status">
@@ -628,6 +655,7 @@ function ControlApp() {
           </div>
         ) : null}
 
+        {screen === "stream" ? <StreamView state={state} /> : (
         <div className="flex min-h-0 flex-1 gap-4 p-4">
           <section className="flex min-w-0 flex-1 flex-col gap-3">
             <div className="flex min-h-0 flex-1 gap-3">
@@ -889,6 +917,7 @@ function ControlApp() {
             </div>
           </aside>
         </div>
+        )}
       </main>
 
       <ConfirmDialog action={confirm} onClose={() => setConfirm(null)} />

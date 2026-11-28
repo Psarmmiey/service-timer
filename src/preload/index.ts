@@ -17,6 +17,9 @@ const api: Api = {
   getReportsBetween(from: string, to: string) {
     return ipcRenderer.invoke("reports:between", from, to);
   },
+  getVmixThumb(key: string) {
+    return ipcRenderer.invoke("vmix:thumb", key);
+  },
   getReport(id: string) {
     return ipcRenderer.invoke("report:get", id);
   },

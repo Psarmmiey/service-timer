@@ -492,3 +492,9 @@ Downloaded updates only installed on close when the timer was idle, which on a S
 ### Decision: preset messages toggle (28 Nov 2026)
 
 From user feedback. Clicking a preset message (Please wrap up, 5 minutes, 2 minutes, Time for altar call) that is already on the stage takes it off; clicking it again puts it back. Same on the phone. This also clears the automatic wrap-up message, which uses the same words by default.
+
+### Decision: Stream console for vMix (28 Nov 2026)
+
+Context: vMix MAX costs $50 a month and volunteers find it confusing, above all the overlays (cameras sent to an overlay cover the picture and cause black screens). Building our own switcher was rejected (live video is vMix's job); instead the church moves to a vMix HD lifetime licence and Service Timer gets a simpler front: a Stream screen beside the Timer screen on the same laptop.
+
+The console talks to vMix's HTTP API (all editions): it reads state twice a second, reads it again before every button press (fade to black is a toggle), and sends shortcut functions (PreviewInput, Cut, Fade, OverlayInputNIn/Out, OverlayInputAllOff, CutDirect, FadeToBlack, NDISelectSourceByName, Restart, Start/StopStreaming, Start/StopRecording). Input pictures come from SnapshotInput written to a temporary folder (vMix on the same laptop), shrunk to small JPEGs; Preview and Live about once a second, the rest in turn. Inputs are arranged once (name, group, hidden, overlay channel, NDI source) with first guesses from vMix type and title; only "On top" inputs can be overlaid and only pickable inputs can go to Preview. A red bar flags any camera or full-screen input on an overlay. Tests use a mock vMix laid out like the church's 18-input Sunday session.

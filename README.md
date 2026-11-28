@@ -45,6 +45,26 @@ xattr -cr "/Applications/Service Timer.app"
 
 Unsigned Mac builds do not support OTA updates. Reinstall the newer `.dmg` or `.zip` by hand.
 
+## Stream console (vMix)
+
+The **Stream** screen (switch between **Timer** and **Stream** at the top left) is a simpler front for vMix, for volunteers who find vMix confusing. vMix still does the work underneath.
+
+- **Preview, then Take.** Click an input's card to load it into Preview (green), check it, then press **Take** (or **Fade**) to send it live (red).
+- **Input cards** with a picture of each input, grouped into Cameras, Worship and Word, Slides and Videos. Pictures are stills refreshed every few seconds (Preview and Live about once a second), not video.
+- **On top of the picture** has its own list (logo, giving details, sermon title, lyrics over camera). Tap to show, tap again to take off. Cameras and full-screen slides can't be put on top from here.
+- **Clear everything on top** and **Back to camera** (clears overlays, lifts fade to black and cuts to the camera) are always in the same place.
+- If a camera or full-screen input ends up on an overlay in vMix (the usual cause of a black or stuck stream), a red bar says so with a **Fix it** button.
+- **Reconnect feed** on NDI inputs selects the NDI source again, for when the EasyWorship feed hangs.
+- **Go live** and **Record**, with a check before starting or stopping the stream.
+
+Setting up, once:
+
+1. In vMix, open **Settings > Web Controller** and tick **Enable** (port 8088).
+2. In Service Timer, open **Stream** and press **Connect** (the address is `http://127.0.0.1:8088` when vMix is on the same laptop).
+3. Press **Arrange inputs**: give each input a plain name, a group (or Hidden), an overlay channel for On top items, and the NDI source name for NDI feeds. Items on the same channel replace each other.
+
+The timer's single-key shortcuts are switched off on the Stream screen, so Space and the arrows can't change the timer by surprise.
+
 ## Service reports
 
 Every service the timer runs is recorded on the laptop: when it started (and how late), when each item really started and finished, time added or taken off, pauses, skipped items, running order changes and messages. Reports say whether something was done on the laptop, a phone or automatically, never who.

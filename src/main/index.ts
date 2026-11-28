@@ -11,6 +11,8 @@ import { chooseStagePlacement, type DisplayInfo, type StagePlacement } from "./d
 import { createJsonStore, type JsonStore } from "./storage";
 import type { AppState, DisplayStatus, MenuAction, Settings, TimerCommand, UpdateStatus, WebControlStatus } from "../shared/ipc";
 import { menuTemplate } from "./menu";
+import { createVmixClient } from "./vmix-client";
+import { arrange, callsFor, strayOverlays, type VmixCommand, type VmixSettings } from "../shared/vmix";
 import { observe, type Cause } from "./service-recorder";
 import { listEntry, summarise, toCsv, toHtml, type ReportListEntry, type ServiceRecord } from "../shared/report";
 import { periodCsv, periodHtml, periodRange, summarisePeriod, type Period } from "../shared/period-report";
@@ -59,6 +61,18 @@ function isInteger(value: unknown): value is number {
   return isFiniteNumber(value) && Number.isInteger(value);
 }
 
+const GROUPS = new Set(["camera", "word", "slides", "videos", "ontop", "hidden"]);
+
+function isVmixSettings(value: unknown): value is VmixSettings {
+  if (!isRecord(value) || typeof value.enabled !== "boolean" || typeof value.url !== "string" || !/^https?:\/\//.test(value.url)) return false;
+  if (!isRecord(value.inputs)) return false;
+  return Object.values(value.inputs).every((setup) => isRecord(setup)
+    && (setup.name === undefined || (typeof setup.name === "string" && setup.name.length <= 60))
+    && (setup.group === undefined || (typeof setup.group === "string" && GROUPS.has(setup.group)))
+    && (setup.channel === undefined || (isInteger(setup.channel) && setup.channel >= 1 && setup.channel <= 4))
+    && (setup.ndiSource === undefined || (typeof setup.ndiSource === "string" && setup.ndiSource.length <= 200)));
+}
+
 function isSettings(value: unknown): value is Settings {
   if (!isRecord(value)) return false;
   return (value.stageDisplayId === undefined || isInteger(value.stageDisplayId))
@@ -77,6 +91,7 @@ function isSettings(value: unknown): value is Settings {
     && (value.wrapUpAtSeconds === undefined || (isFiniteNumber(value.wrapUpAtSeconds) && value.wrapUpAtSeconds >= 0 && value.wrapUpAtSeconds <= 900))
     && (value.wrapUpText === undefined || (typeof value.wrapUpText === "string" && value.wrapUpText.length <= 80))
     && (value.clearMessageOnItemChange === undefined || typeof value.clearMessageOnItemChange === "boolean")
+    && (value.vmix === undefined || isVmixSettings(value.vmix))
     && (value.dangerAtSeconds === undefined || (isInteger(value.dangerAtSeconds) && value.dangerAtSeconds >= 0 && value.dangerAtSeconds <= 600))
     && (value.chime === undefined || value.chime === "off" || value.chime === "time-up" || value.chime === "warning-and-time-up")
     && (value.overtimeSign === undefined || value.overtimeSign === "plus" || value.overtimeSign === "minus")
@@ -156,6 +171,19 @@ function isTimerCommand(value: unknown): value is TimerCommand {
     case "setMessageFlash":
       return typeof value.flash === "boolean";
     case "skipAutoStartToday":
+    case "vmixPreview":
+    case "vmixReconnect":
+      return typeof value.key === "string";
+    case "vmixOnTop":
+      return typeof value.key === "string" && typeof value.on === "boolean";
+    case "vmixTake":
+      return value.transition === "Cut" || value.transition === "Fade";
+    case "vmixClearOnTop":
+    case "vmixBackToCamera":
+      return true;
+    case "vmixStreaming":
+    case "vmixRecording":
+      return typeof value.on === "boolean";
     case "exportReport":
       return typeof value.id === "string" && (value.format === "csv" || value.format === "pdf" || value.format === "print");
     case "deleteReport":
@@ -283,6 +311,7 @@ function toAppState(now: number): AppState {
     showWalkthrough: !settings.walkthroughSeen && process.env.NODE_ENV !== "test",
     reports: reportList,
     lastEndedReportId,
+    vmix: vmixStatus(),
     web: { ...webStatus, pin: settings.phoneControl ? settings.phonePin : undefined, phones: webStatus.running ? webControl.phones() : [] },
   };
 }
@@ -374,6 +403,69 @@ async function syncWebControl(): Promise<void> {
 }
 
 /** Apply a timer command from the control window or a phone. */
+// ---------- Stream console (vMix) ----------
+
+const DEFAULT_VMIX: VmixSettings = { enabled: false, url: "http://127.0.0.1:8088", inputs: {} };
+const vmixSettings = () => settings.vmix ?? DEFAULT_VMIX;
+
+const vmixClient = createVmixClient({
+  getUrl: () => vmixSettings().url,
+  getInputs: (vmixState) => arrange(vmixState, vmixSettings().inputs),
+  onChange: () => broadcastState(),
+  snapshotDir: join(app.getPath("temp"), `service-timer-vmix-${process.pid}`),
+  makeThumb: async (path) => {
+    const image = nativeImage.createFromPath(path);
+    if (image.isEmpty()) return null;
+    const small = image.getSize().width > 384 ? image.resize({ width: 384, quality: "good" }) : image;
+    return `data:image/jpeg;base64,${small.toJPEG(70).toString("base64")}`;
+  },
+});
+
+/** Connect to vMix when the console is switched on (and reconnect if its address changes). */
+function syncVmix(previousUrl?: string): void {
+  const config = vmixSettings();
+  if (!config.enabled) {
+    vmixClient.stop();
+    return;
+  }
+  if (previousUrl !== undefined && previousUrl !== config.url) vmixClient.stop();
+  vmixClient.start();
+}
+
+function vmixStatus() {
+  const config = vmixSettings();
+  const connection = vmixClient.connection();
+  const inputs = connection.state ? arrange(connection.state, config.inputs) : [];
+  return {
+    enabled: config.enabled,
+    url: config.url,
+    connected: connection.connected,
+    error: connection.error,
+    state: connection.state,
+    inputs,
+    strays: connection.state ? strayOverlays(connection.state, inputs) : [],
+    thumbs: vmixClient.thumbVersions(),
+  };
+}
+
+function isVmixCommand(command: TimerCommand): command is VmixCommand {
+  return command.type.startsWith("vmix");
+}
+
+/**
+ * Read vMix's state fresh before acting: some vMix functions (fade to black) are toggles, and
+ * a picture up to half a second old could switch them the wrong way.
+ */
+function runVmixCommand(command: VmixCommand): void {
+  void (async () => {
+    await vmixClient.refresh(true);
+    const connection = vmixClient.connection();
+    if (!connection.state) return;
+    const calls = callsFor(command, connection.state, arrange(connection.state, vmixSettings().inputs));
+    await vmixClient.send(calls);
+  })().catch((error: unknown) => console.error("vMix command failed", error));
+}
+
 // ---------- Service reports ----------
 
 /** The service being recorded now, if any. Saved to reports/<id>.json after every change. */
@@ -917,12 +1009,18 @@ function registerIpc(): void {
   ipcMain.handle("reports:between", (_, from: unknown, to: unknown) => (
     typeof from === "string" && typeof to === "string" ? recordsBetween(from, to) : []
   ));
+  ipcMain.handle("vmix:thumb", (_, key: unknown) => (typeof key === "string" ? vmixClient.thumb(key) : null));
   ipcMain.handle("report:get", (_, id: unknown) => (typeof id === "string" ? store?.read<ServiceRecord | null>(reportFile(id), null) ?? null : null));
 }
 
 /** Apply a command from the control window or the menu bar. */
 function handleCommand(payload: unknown): void {
   if (!isTimerCommand(payload)) return;
+  // The Stream console talks to vMix, not to the timer.
+  if (isVmixCommand(payload)) {
+    runVmixCommand(payload);
+    return;
+  }
 
   try {
     const now = Date.now();
@@ -953,8 +1051,10 @@ function handleCommand(payload: unknown): void {
       }
     } else if (payload.type === "saveSettings") {
       const phoneWasOn = Boolean(settings.phoneControl);
+      const vmixUrlBefore = vmixSettings().url;
       // The PIN is managed here, not by the control window.
       settings = { ...payload.settings, phonePin: settings.phonePin };
+      syncVmix(vmixUrlBefore);
       app.setLoginItemSettings({ openAtLogin: settings.openAtLogin });
       store?.write("settings.json", settings);
       updatePlacement();
@@ -1089,6 +1189,7 @@ if (!singleInstanceLock) {
     createWindows();
     startTickLoop();
     void syncWebControl();
+    syncVmix();
     updatePowerBlocker();
     setupUpdater();
     persistenceTimer = setInterval(persistRunState, 5_000);
@@ -1108,6 +1209,7 @@ app.on("window-all-closed", () => {
   if (hotPlugTimer) clearTimeout(hotPlugTimer);
   if (updateCheckTimer) clearInterval(updateCheckTimer);
   if (updateRetryTimer) clearTimeout(updateRetryTimer);
+  vmixClient.stop();
   if (persistenceTimer) clearInterval(persistenceTimer);
   persistRunState();
   if (powerBlockerId !== null) {
