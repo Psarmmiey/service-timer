@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.0](https://github.com/Psarmmiey/service-timer/compare/v0.3.0...v0.4.0) (2026-11-28)
+
+
+### New
+
+* click a preset message again to take it off the stage ([aa479fe](https://github.com/Psarmmiey/service-timer/commit/aa479fe3a8f0c0c40516213dee16be0bbffe1dbf))
+* click a preset message again to take it off the stage ([10dcca3](https://github.com/Psarmmiey/service-timer/commit/10dcca3f309545e8841439b96b671634ddb61ac0))
+
+
+### Fixed
+
+* install downloaded updates when the app closes and say when one is ready ([127f085](https://github.com/Psarmmiey/service-timer/commit/127f085e6924e4408915658df2b3fb3a82b81e93))
+* install downloaded updates when the app closes and say when one is ready ([87c55b0](https://github.com/Psarmmiey/service-timer/commit/87c55b0f4491155460e65ec122a0d614a303e95c))
+
 ## [0.3.0](https://github.com/Psarmmiey/service-timer/compare/v0.2.0...v0.3.0) (2026-11-28)
 
 
