@@ -484,3 +484,7 @@ A recorder in the main process watches every change to the run (laptop and menu 
 ### Decision: monthly, quarterly and yearly reports (28 Nov 2026)
 
 The Reports window has Each service, Month, Quarter and Year. A period view covers finished, non-test services in the period (optionally one plan): number of services, started on time (no more than 2 min late), finished on time (no more than 5 min over), average lateness and overrun, total time over; charts of each service's finish and start against the plan (red over or late, green under or early), each item's planned against average actual time (items matched by title across services), and for quarters and years the average finish by month, empty months included. Charts are SVG built in `src/shared/period-report.ts`, so the app and the PDF draw the same picture (the PDF at A4 width). Sharing: Copy for WhatsApp (headline and the items that ran over most), Save PDF, Print, and Save CSV with every item of every service in the period.
+
+### Decision: preset messages toggle (28 Nov 2026)
+
+From user feedback. Clicking a preset message (Please wrap up, 5 minutes, 2 minutes, Time for altar call) that is already on the stage takes it off; clicking it again puts it back. Same on the phone. This also clears the automatic wrap-up message, which uses the same words by default.
