@@ -45,9 +45,18 @@ xattr -cr "/Applications/Service Timer.app"
 
 Unsigned Mac builds do not support OTA updates. Reinstall the newer `.dmg` or `.zip` by hand.
 
+## Apps on each computer
+
+One installation offers more than one app: **Timer** and **Stream** (Hallel may join later). Each computer chooses in **Settings > Apps**:
+
+- **Timer** is on and **Stream** is off unless changed, so a timer laptop never shows streaming controls.
+- A computer with the Timer switched off never shows the stage screen, never starts a service by itself, and has no Timer menu or timer settings. Use this on the vMix computer.
+- **Open with** sets what opens at launch: Timer, Stream, or **Ask each time** ("What are you doing today?").
+- With both apps on, switch between them at the top left.
+
 ## Stream console (vMix)
 
-The **Stream** screen (switch between **Timer** and **Stream** at the top left) is a simpler front for vMix, for volunteers who find vMix confusing. vMix still does the work underneath.
+The **Stream** app (switch it on in Settings > Apps) is a simpler front for vMix, for volunteers who find vMix confusing. vMix still does the work underneath.
 
 - **Preview, then Take.** Click an input's card to load it into Preview (green), check it, then press **Take** (or **Fade**) to send it live (red).
 - **Input cards** with a picture of each input, grouped into Cameras, Worship and Word, Slides and Videos. Pictures are stills refreshed every few seconds (Preview and Live about once a second), not video.
@@ -60,7 +69,7 @@ The **Stream** screen (switch between **Timer** and **Stream** at the top left) 
 Setting up, once:
 
 1. In vMix, open **Settings > Web Controller** and tick **Enable** (port 8088).
-2. In Service Timer, open **Stream** and press **Connect** (the address is `http://127.0.0.1:8088` when vMix is on the same laptop).
+2. In Service Timer, switch on **Stream** in **Settings > Apps**, open it and press **Connect** (the address is `http://127.0.0.1:8088` when vMix is on the same laptop).
 3. Press **Arrange inputs**: give each input a plain name, a group (or Hidden), an overlay channel for On top items, and the NDI source name for NDI feeds. Items on the same channel replace each other.
 
 The timer's single-key shortcuts are switched off on the Stream screen, so Space and the arrows can't change the timer by surprise.

@@ -18,7 +18,14 @@ export type VmixStatus = {
   thumbs: Record<string, number>;
 };
 
+/** The apps one installation can offer. Each computer chooses which it uses. */
+export type AppName = "timer" | "stream";
+
 export type Settings = {
+  /** Which apps this computer uses. Timer on and Stream off unless changed. */
+  apps?: { timer?: boolean; stream?: boolean };
+  /** What opens at launch: one app, or a choice each time. */
+  startApp?: AppName | "ask";
   /** The Stream console (vMix control). Off until set up. */
   vmix?: VmixSettings;
   stageDisplayId?: number;

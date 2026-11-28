@@ -12,6 +12,7 @@ import {
   Pause,
   Play,
   Plus,
+  Radio,
   RotateCcw,
   Settings,
   Square,
@@ -48,6 +49,7 @@ import { isLateStart, isLiveView, MINUTE_MS, planWhenLabel, plannedStartOf, send
 import { PlanEditorDialog, type PlanRequest } from "./plan-editor";
 import { ReportsDialog } from "./reports-dialog";
 import { StreamView } from "./stream-view";
+import type { AppName } from "../../shared/ipc";
 import { SettingsDialog, type Section as SettingsSection } from "./settings-dialog";
 import { useTheme } from "./theme";
 import { Walkthrough } from "./walkthrough";
@@ -169,6 +171,35 @@ function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
         <div className="mt-6 flex justify-end"><Button onClick={() => onOpenChange(false)}>Close</Button></div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const APP_ORDER: AppName[] = ["timer", "stream"];
+const appsOn = (state: AppState): Record<AppName, boolean> => ({ timer: state.settings.apps?.timer !== false, stream: state.settings.apps?.stream === true });
+
+/** "What are you doing today?" when this computer is set to ask at launch. */
+function AppChooser({ apps, onChoose }: { apps: AppName[]; onChoose: (app: AppName) => void }) {
+  const about: Record<AppName, { title: string; text: string; icon: typeof Clock3 }> = {
+    timer: { title: "Timer", text: "Run the service countdown on the stage screen.", icon: Clock3 },
+    stream: { title: "Stream", text: "Control vMix: preview, take, graphics on top, go live.", icon: Radio },
+  };
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-6 p-8">
+      <h1 className="text-2xl font-semibold">What are you doing today?</h1>
+      <div className="flex flex-wrap justify-center gap-4">
+        {apps.map((app) => {
+          const { title, text, icon: Icon } = about[app];
+          return (
+            <button key={app} type="button" onClick={() => onChoose(app)} className="flex w-[260px] flex-col items-start gap-2 rounded-xl border border-zinc-200 bg-white p-5 text-left hover:border-zinc-400">
+              <Icon className="size-7" />
+              <span className="text-lg font-semibold">{title}</span>
+              <span className="text-sm text-zinc-500">{text}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-xs text-zinc-500">Change what opens first in Settings, Apps.</p>
+    </div>
   );
 }
 
@@ -410,14 +441,28 @@ function ControlApp() {
   // Menu bar items (File, Timer, Help) arrive here so they can open this window's dialogs.
   const [planRequest, setPlanRequest] = useState<PlanRequest | undefined>(undefined);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  // Timer or Stream (the vMix console), remembered on this laptop.
-  const [screen, setScreen] = useState<"timer" | "stream">(() => (localStorage.getItem("st-screen") === "stream" ? "stream" : "timer"));
+  // Which app is showing: Timer, Stream, or the choice screen. Settings, Apps decides what this
+  // computer uses and what opens first.
+  const [screen, setScreen] = useState<AppName | "choose" | null>(null);
   const screenRef = useRef(screen);
   screenRef.current = screen;
-  const chooseScreen = (next: "timer" | "stream") => {
-    setScreen(next);
-    localStorage.setItem("st-screen", next);
-  };
+  const chooseScreen = (next: AppName) => setScreen(next);
+  const appsKey = state ? `${state.settings.apps?.timer !== false}|${state.settings.apps?.stream === true}` : "";
+  useEffect(() => {
+    if (!state) return;
+    const on = appsOn(state);
+    const enabled = APP_ORDER.filter((app) => on[app]);
+    setScreen((current) => {
+      if (current === "choose") return enabled.length > 1 ? current : enabled[0] ?? "timer";
+      if (current && on[current]) return current;
+      if (current === null) {
+        const start = state.settings.startApp ?? "timer";
+        if (start === "ask" && enabled.length > 1) return "choose";
+        if (start !== "ask" && on[start]) return start;
+      }
+      return enabled[0] ?? "timer";
+    });
+  }, [appsKey]);
   const [reportsOpen, setReportsOpen] = useState(false);
   const [reportId, setReportId] = useState<string | undefined>(undefined);
   const openReports = (id?: string) => {
@@ -506,8 +551,8 @@ function ControlApp() {
         send({ type: "clearMessage" });
         return;
       }
-      // The timer's single keys stay quiet on the Stream screen, so they can't surprise anyone.
-      if (screenRef.current === "stream") return;
+      // The timer's single keys only work on the Timer screen, so they can't surprise anyone.
+      if (screenRef.current !== "timer") return;
       // Shortcuts never fire while typing, inside a dialog, with modifiers or on key repeat.
       if (isTyping(target) || inDialog() || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
       if (ownsKeys(target) && (key === " " || key.startsWith("arrow"))) return;
@@ -570,6 +615,7 @@ function ControlApp() {
   if (!state) {
     return <main className="flex h-full items-center justify-center text-sm text-zinc-500">Loading service…</main>;
   }
+  const enabledApps = APP_ORDER.filter((app) => appsOn(state)[app]);
 
   const { view } = state;
   const live = isLiveView(state);
@@ -597,9 +643,12 @@ function ControlApp() {
     <TooltipProvider>
       <main className="flex h-full min-h-0 flex-col bg-zinc-50 text-zinc-950">
         <header className="flex h-[52px] shrink-0 items-center gap-3 border-b border-zinc-200 bg-white px-4">
-          <div className="flex items-center gap-2 text-sm font-bold"><Clock3 className="size-5" /> Service Timer</div>
+          <div className="flex items-center gap-2 text-sm font-bold">
+            {screen === "stream" ? <><Radio className="size-5" /> Service Stream</> : <><Clock3 className="size-5" /> Service Timer</>}
+          </div>
+          {enabledApps.length > 1 && screen !== "choose" ? (
           <div className="flex rounded-md border border-zinc-200 p-0.5" role="tablist" aria-label="Screen">
-            {(["timer", "stream"] as const).map((key) => (
+            {enabledApps.map((key) => (
               <button
                 key={key}
                 type="button"
@@ -614,6 +663,9 @@ function ControlApp() {
               </button>
             ))}
           </div>
+          ) : null}
+          {screen === "timer" ? (
+          <>
           <div className="h-6 w-px bg-zinc-200" />
           <Button size="sm" className="font-medium" onClick={() => setPlansOpen(true)}>{state.plan.name} · {planWhenLabel(state.plan)}</Button>
           <div className="flex items-center gap-2" data-tour="status">
@@ -633,12 +685,18 @@ function ControlApp() {
               </Button>
             ) : null}
           </div>
+          </>
+          ) : null}
           <div className="flex-1" />
           <span className="text-[22px] font-semibold tabular-nums">{formatClock(state.now)}</span>
           <div className="h-6 w-px bg-zinc-200" />
-          <Button variant="ghost" size="sm" onClick={() => setPlansOpen(true)} data-tour="plans">Plans</Button>
-          <Button variant="ghost" size="sm" onClick={() => openReports()}>Reports</Button>
-          <Tooltip label="Walkthrough (?)"><Button aria-label="Walkthrough" variant="ghost" size="icon" onClick={() => setWalkthroughOpen(true)}><HelpCircle className="size-[18px]" /></Button></Tooltip>
+          {screen === "timer" ? (
+            <>
+              <Button variant="ghost" size="sm" onClick={() => setPlansOpen(true)} data-tour="plans">Plans</Button>
+              <Button variant="ghost" size="sm" onClick={() => openReports()}>Reports</Button>
+              <Tooltip label="Walkthrough (?)"><Button aria-label="Walkthrough" variant="ghost" size="icon" onClick={() => setWalkthroughOpen(true)}><HelpCircle className="size-[18px]" /></Button></Tooltip>
+            </>
+          ) : null}
           <Tooltip label="Settings">
             <Button aria-label="Settings" variant="ghost" size="icon" className="relative" onClick={() => openSettings()} data-tour="settings">
               <Settings className="size-[18px]" />
@@ -655,7 +713,7 @@ function ControlApp() {
           </div>
         ) : null}
 
-        {screen === "stream" ? <StreamView state={state} /> : (
+        {screen === null ? null : screen === "choose" ? <AppChooser apps={enabledApps} onChoose={chooseScreen} /> : screen === "stream" ? <StreamView state={state} /> : (
         <div className="flex min-h-0 flex-1 gap-4 p-4">
           <section className="flex min-w-0 flex-1 flex-col gap-3">
             <div className="flex min-h-0 flex-1 gap-3">

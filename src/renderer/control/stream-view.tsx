@@ -185,14 +185,14 @@ export function StreamView({ state }: { state: AppState }) {
           </div>
         </section>
 
-        <section className="rounded-lg border border-zinc-200 bg-white p-3" aria-label="Timer">
+        {state.settings.apps?.timer === false ? null : <section className="rounded-lg border border-zinc-200 bg-white p-3" aria-label="Timer">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Timer</div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
             <span className="truncate text-sm font-medium">{timerLive ? view.current?.title : state.plan.name}</span>
             <span className={`tabular-nums text-xl font-semibold ${view.status === "overrun" ? "text-red-700 dark:text-red-400" : ""}`}>{timerLive ? formatStageTime(Math.max(0, view.timeLeftMs)) : "--:--"}</span>
           </div>
           {timerLive && view.next ? <div className="truncate text-xs text-zinc-500">Next: {view.next.title}</div> : null}
-        </section>
+        </section>}
 
         <section className="flex min-h-0 flex-1 flex-col rounded-lg border border-zinc-200 bg-white p-3" aria-label="On top of the picture">
           <div className="flex items-center gap-1.5 text-sm font-semibold"><Layers className="size-4" /> On top of the picture</div>

@@ -51,6 +51,12 @@ describe("stream console", () => {
   });
 
   it("connects to vMix from the Stream screen", async () => {
+    // Stream is off until a computer switches it on.
+    expect(await control.getByRole("tab", { name: "Stream" }).count()).toBe(0);
+    await control.getByRole("button", { name: "Settings" }).click();
+    await control.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Apps" }).click();
+    await control.getByRole("switch", { name: "Use Stream on this computer" }).click();
+    await control.keyboard.press("Escape");
     await control.getByRole("tab", { name: "Stream" }).click();
     await control.getByRole("textbox", { name: "vMix address" }).fill(vmix.url);
     await control.getByRole("button", { name: "Connect" }).click();

@@ -92,6 +92,11 @@ function isSettings(value: unknown): value is Settings {
     && (value.wrapUpText === undefined || (typeof value.wrapUpText === "string" && value.wrapUpText.length <= 80))
     && (value.clearMessageOnItemChange === undefined || typeof value.clearMessageOnItemChange === "boolean")
     && (value.vmix === undefined || isVmixSettings(value.vmix))
+    && (value.apps === undefined || (isRecord(value.apps)
+      && (value.apps.timer === undefined || typeof value.apps.timer === "boolean")
+      && (value.apps.stream === undefined || typeof value.apps.stream === "boolean")
+      && (value.apps.timer !== false || value.apps.stream === true)))
+    && (value.startApp === undefined || value.startApp === "timer" || value.startApp === "stream" || value.startApp === "ask")
     && (value.dangerAtSeconds === undefined || (isInteger(value.dangerAtSeconds) && value.dangerAtSeconds >= 0 && value.dangerAtSeconds <= 600))
     && (value.chime === undefined || value.chime === "off" || value.chime === "time-up" || value.chime === "warning-and-time-up")
     && (value.overtimeSign === undefined || value.overtimeSign === "plus" || value.overtimeSign === "minus")
@@ -308,7 +313,7 @@ function toAppState(now: number): AppState {
     activePlanId,
     settings,
     update: { ...updateStatus, currentVersion: app.getVersion() },
-    showWalkthrough: !settings.walkthroughSeen && process.env.NODE_ENV !== "test",
+    showWalkthrough: !settings.walkthroughSeen && timerOn() && process.env.NODE_ENV !== "test",
     reports: reportList,
     lastEndedReportId,
     vmix: vmixStatus(),
@@ -374,7 +379,7 @@ const webControl = createWebControl({
 
 /** Start or stop phone control to match the setting (FR-22). */
 async function syncWebControl(): Promise<void> {
-  if (!settings.phoneControl || (process.env.NODE_ENV === "test" && process.env.SERVICE_TIMER_E2E_WEB !== "1")) {
+  if (!settings.phoneControl || !timerOn() || (process.env.NODE_ENV === "test" && process.env.SERVICE_TIMER_E2E_WEB !== "1")) {
     await webControl.stop();
     webStatus = { enabled: Boolean(settings.phoneControl), running: false, urls: [], clients: 0 };
     broadcastState();
@@ -406,6 +411,10 @@ async function syncWebControl(): Promise<void> {
 // ---------- Stream console (vMix) ----------
 
 const DEFAULT_VMIX: VmixSettings = { enabled: false, url: "http://127.0.0.1:8088", inputs: {} };
+
+/** Apps this computer uses. The timer is on unless switched off; Stream is off unless switched on. */
+const timerOn = () => settings.apps?.timer !== false;
+const streamOn = () => settings.apps?.stream === true;
 const vmixSettings = () => settings.vmix ?? DEFAULT_VMIX;
 
 const vmixClient = createVmixClient({
@@ -424,7 +433,7 @@ const vmixClient = createVmixClient({
 /** Connect to vMix when the console is switched on (and reconnect if its address changes). */
 function syncVmix(previousUrl?: string): void {
   const config = vmixSettings();
-  if (!config.enabled) {
+  if (!config.enabled || !streamOn()) {
     vmixClient.stop();
     return;
   }
@@ -662,6 +671,7 @@ function refreshMenu(now = Date.now()): void {
     settings,
     displays,
     canUpdate: app.isPackaged && !updateStatus.portable,
+    apps: { timer: timerOn(), stream: streamOn() },
     command: (command) => handleCommand(command),
     ui: sendMenuAction,
     about: showAbout,
@@ -703,6 +713,12 @@ function scheduledOn(plan: Plan, date: Date): boolean {
 function armForToday(now = Date.now()): void {
   const date = new Date(now);
   const today = localDateString(date);
+  // A computer that doesn't use the timer never starts a service by itself.
+  if (!timerOn()) {
+    currentPlan = plans.find((plan) => plan.id === activePlanId) ?? plans[0] ?? defaultPlan;
+    state = createIdleState(currentPlan, today);
+    return;
+  }
   const chosen = chosenForToday?.date === today ? plans.find((plan) => plan.id === chosenForToday!.planId) : undefined;
   if (chosen) {
     currentPlan = chosen;
@@ -739,7 +755,8 @@ function focusControlWindow(): void {
 }
 
 function applyStageWindowMode(targetWindow: BrowserWindow): void {
-  if (!placement || placement.mode === "single-monitor" || !placement.bounds) {
+  // No stage screen on a computer that doesn't use the timer (it might be feeding vMix outputs).
+  if (!timerOn() || !placement || placement.mode === "single-monitor" || !placement.bounds) {
     targetWindow.hide();
     return;
   }
@@ -1050,7 +1067,8 @@ function handleCommand(payload: unknown): void {
         armForToday(now);
       }
     } else if (payload.type === "saveSettings") {
-      const phoneWasOn = Boolean(settings.phoneControl);
+      const phoneWasOn = Boolean(settings.phoneControl) && timerOn();
+      const timerWasOn = timerOn();
       const vmixUrlBefore = vmixSettings().url;
       // The PIN is managed here, not by the control window.
       settings = { ...payload.settings, phonePin: settings.phonePin };
@@ -1058,7 +1076,9 @@ function handleCommand(payload: unknown): void {
       app.setLoginItemSettings({ openAtLogin: settings.openAtLogin });
       store?.write("settings.json", settings);
       updatePlacement();
-      if (phoneWasOn !== Boolean(settings.phoneControl)) void syncWebControl();
+      if (phoneWasOn !== (Boolean(settings.phoneControl) && timerOn())) void syncWebControl();
+      // Switching the timer on or off for this computer: re-arm today (never mid-service).
+      if (timerWasOn !== timerOn() && !isLive(state)) armForToday(now);
     } else if (payload.type === "newPhonePin") {
       settings = { ...settings, phonePin: newPin() };
       store?.write("settings.json", settings);
