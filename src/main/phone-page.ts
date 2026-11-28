@@ -463,7 +463,11 @@ export const PHONE_PAGE_HTML = String.raw`<!doctype html>
 
   PRESETS.forEach(function (p) {
     var b = document.createElement("button"); b.type = "button"; b.textContent = p;
-    b.onclick = function () { command({ type: "message", text: p, flash: $("flash").checked }, "Sent to the stage"); };
+    // Tap once to show it, tap again to take it off the stage.
+    b.onclick = function () {
+      if (state && state.message && state.message.text === p) command({ type: "clearMessage" }, "Taken off the stage");
+      else command({ type: "message", text: p, flash: $("flash").checked }, "Sent to the stage");
+    };
     $("chips").appendChild(b);
   });
   document.addEventListener("click", function (e) {

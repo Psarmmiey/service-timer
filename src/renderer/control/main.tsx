@@ -782,7 +782,15 @@ function ControlApp() {
               <div className="mt-2 flex items-center gap-2">
                 <ToggleGroup type="single" value={view.message?.text ?? ""} className="flex shrink-0 gap-2">
                   {["Please wrap up", "5 minutes", "2 minutes", "Time for altar call"].map((preset) => (
-                    <ToggleGroupItem key={preset} value={preset} onClick={() => showMessage(preset)}>{preset}</ToggleGroupItem>
+                    <ToggleGroupItem
+                      key={preset}
+                      value={preset}
+                      title={view.message?.text === preset ? "Click again to take it off the stage" : "Show on the stage"}
+                      // Click once to show it, click again to take it off the stage.
+                      onClick={() => (view.message?.text === preset ? send({ type: "clearMessage" }) : showMessage(preset))}
+                    >
+                      {preset}
+                    </ToggleGroupItem>
                   ))}
                 </ToggleGroup>
                 <Input

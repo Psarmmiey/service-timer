@@ -488,3 +488,7 @@ The Reports window has Each service, Month, Quarter and Year. A period view cove
 ### Fix: updates actually install (28 Nov 2026)
 
 Downloaded updates only installed on close when the timer was idle, which on a Sunday it never is (Waiting before, Ended after), and the only sign was a dot on the Settings gear; Settings also wrongly said updates install "when the app restarts". Now: checks run when the app opens, 30 seconds after each service ends, every six hours, and while waiting only if the service is more than an hour away (never during a service), with a retry after 30 minutes if a check fails. A downloaded update installs quietly when the app is closed while no service is running (without reopening it), or straight away with Restart now from a note in the control window, shown once per version when no service is running and again after each service.
+
+### Decision: preset messages toggle (28 Nov 2026)
+
+From user feedback. Clicking a preset message (Please wrap up, 5 minutes, 2 minutes, Time for altar call) that is already on the stage takes it off; clicking it again puts it back. Same on the phone. This also clears the automatic wrap-up message, which uses the same words by default.

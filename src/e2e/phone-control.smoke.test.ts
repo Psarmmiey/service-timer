@@ -138,6 +138,12 @@ describe("phone control", () => {
       const [onStage, onPhone] = await Promise.all([stageDigits(), phoneDigits()]);
       expect(onPhone).toBe(onStage);
     }
+    // Tapping a preset on the phone shows it; tapping it again takes it off the stage.
+    await phone.locator("#chips").getByRole("button", { name: "5 minutes" }).click();
+    await stage.locator('.stage-message:has-text("5 minutes")').waitFor({ timeout: 5_000 });
+    await phone.locator('#chips button.on:has-text("5 minutes")').waitFor({ timeout: 5_000 });
+    await phone.locator("#chips").getByRole("button", { name: "5 minutes" }).click();
+    await stage.locator(".stage-message").waitFor({ state: "detached", timeout: 5_000 });
     await app.evaluate(({ BrowserWindow }) => {
       for (const window of BrowserWindow.getAllWindows()) if (window.webContents.getURL().includes("127.0.0.1")) window.destroy();
     });
