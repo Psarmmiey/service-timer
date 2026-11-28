@@ -93,12 +93,16 @@ describe("stage messages", () => {
     expect(await control.getByRole("radio", { name: "Time for altar call" }).getAttribute("aria-checked")).toBe("true");
     await stage.screenshot({ path: join(shots, "02-running-preset.png") });
 
-    // Clicking the selected preset again must not leave the stage and the buttons disagreeing.
+    // Clicking the preset on the stage again takes it off; clicking once more puts it back.
     await control.getByRole("radio", { name: "Time for altar call" }).click();
-    await control.waitForTimeout(400);
-    const shown = await stageMessage().count();
-    const checked = await control.getByRole("radio", { name: "Time for altar call" }).getAttribute("aria-checked");
-    expect({ shown, checked }).toEqual(shown ? { shown: 1, checked: "true" } : { shown: 0, checked: "false" });
+    await expectNoStageMessage();
+    expect(await control.getByRole("radio", { name: "Time for altar call" }).getAttribute("aria-checked")).toBe("false");
+    for (const preset of ["Please wrap up", "5 minutes", "2 minutes"]) {
+      await control.getByRole("radio", { name: preset }).click();
+      await expectStageMessage(preset);
+      await control.getByRole("radio", { name: preset }).click();
+      await expectNoStageMessage();
+    }
   });
 
   it("sends a custom message with Enter or Show, and ignores an empty one", async () => {
