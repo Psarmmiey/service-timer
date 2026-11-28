@@ -1,12 +1,13 @@
-import { AlertTriangle, Camera, Circle, Layers, Radio, RefreshCw, Settings2, Undo2 } from "lucide-react";
+import { AlertTriangle, Camera, Circle, Layers, Radio, RefreshCw, Settings2, Undo2, Video } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AppState } from "../../shared/ipc";
-import { GROUP_LABELS, type ArrangedInput, type InputGroup } from "../../shared/vmix";
+import { GROUP_LABELS, pickVideoDevice, type ArrangedInput, type InputGroup } from "../../shared/vmix";
 import { formatStageTime } from "../shared/format";
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input } from "../shared/ui";
 import { ArrangeInputsDialog } from "./arrange-inputs";
 import { isLiveView, send } from "./common";
+import { useVideoDevices, useVideoStream, VideoSettingsDialog, VideoSurface, type VideoFeed } from "./vmix-video";
 
 type Tab = "all" | Exclude<InputGroup, "ontop" | "hidden">;
 const TABS: Tab[] = ["all", "camera", "word", "slides", "videos"];
@@ -26,6 +27,17 @@ function Thumb({ input, version, className = "" }: { input?: ArrangedInput; vers
   return (
     <div className={`relative flex aspect-video items-center justify-center overflow-hidden bg-[#0b0b0c] text-center text-xs font-semibold text-[#fafafa] ${className}`}>
       {src ? <img src={src} alt="" className="absolute inset-0 size-full object-cover" /> : <span className="px-2 opacity-70">{input?.name ?? "Nothing"}</span>}
+    </div>
+  );
+}
+
+/** Preview or Live: real video when vMix's webcam is playing, otherwise the latest still. */
+function Pane({ input, version, feed, role, className }: { input?: ArrangedInput; version?: number; feed: VideoFeed; role: "Preview" | "Live"; className: string }) {
+  return (
+    <div className={`relative overflow-hidden ${className}`}>
+      <Thumb input={input} version={version} />
+      {feed.stream ? <VideoSurface stream={feed.stream} label={`${role} video`} /> : null}
+      <span className="absolute right-1.5 top-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-[#fafafa]" data-testid={`${role.toLowerCase()}-kind`}>{feed.stream ? "Video" : "Still"}</span>
     </div>
   );
 }
@@ -54,7 +66,7 @@ function ConfirmButton({ label, confirmTitle, confirmText, confirmLabel, onConfi
 /** Connect screen shown until the console is switched on and vMix answers. */
 function ConnectPanel({ state }: { state: AppState }) {
   const [url, setUrl] = useState(state.vmix.url);
-  const connect = () => send({ type: "saveSettings", settings: { ...state.settings, vmix: { enabled: true, url: url.trim() || "http://127.0.0.1:8088", inputs: state.settings.vmix?.inputs ?? {} } } });
+  const connect = () => send({ type: "saveSettings", settings: { ...state.settings, vmix: { ...state.settings.vmix, enabled: true, url: url.trim() || "http://127.0.0.1:8088", inputs: state.settings.vmix?.inputs ?? {} } } });
   return (
     <div className="mx-auto mt-16 max-w-lg rounded-xl border border-zinc-200 bg-white p-6">
       <h2 className="text-lg font-semibold">Stream console</h2>
@@ -71,7 +83,7 @@ function ConnectPanel({ state }: { state: AppState }) {
       {state.vmix.enabled && state.vmix.error ? <p className="mt-3 text-sm text-amber-700 dark:text-amber-400" role="status">{state.vmix.error}</p> : null}
       <div className="mt-4 flex gap-2">
         <Button variant="default" onClick={connect}>{state.vmix.enabled ? "Try again" : "Connect"}</Button>
-        {state.vmix.enabled ? <Button variant="outline" onClick={() => send({ type: "saveSettings", settings: { ...state.settings, vmix: { ...state.vmix, enabled: false, inputs: state.settings.vmix?.inputs ?? {} } } })}>Switch off</Button> : null}
+        {state.vmix.enabled ? <Button variant="outline" onClick={() => send({ type: "saveSettings", settings: { ...state.settings, vmix: { url: state.vmix.url, ...state.settings.vmix, enabled: false, inputs: state.settings.vmix?.inputs ?? {} } } })}>Switch off</Button> : null}
       </div>
     </div>
   );
@@ -80,8 +92,36 @@ function ConnectPanel({ state }: { state: AppState }) {
 export function StreamView({ state }: { state: AppState }) {
   const [tab, setTab] = useState<Tab>("all");
   const [arrangeOpen, setArrangeOpen] = useState(false);
+  const [videoOpen, setVideoOpen] = useState(false);
   const vmix = state.vmix;
   const vmixState = vmix.state;
+
+  // Moving pictures: only while vMix's External output feeds its webcams.
+  const devices = useVideoDevices();
+  const choices = state.settings.vmix?.video;
+  const liveDevice = pickVideoDevice(devices, "live", choices?.live);
+  const previewDevice = pickVideoDevice(devices, "preview", choices?.preview);
+  const connected = Boolean(vmix.enabled && vmix.connected && vmixState);
+  const external = vmixState?.external ?? false;
+  const liveFeed = useVideoStream(connected && external ? liveDevice : null);
+  const previewFeed = useVideoStream(connected && external ? previewDevice : null);
+  const wantsExternal = connected && !external && Boolean(liveDevice || previewDevice);
+  // Switch External on once when the console needs it. If someone turns it off in vMix, the
+  // console offers a button rather than fighting them.
+  const startedExternal = useRef(false);
+  useEffect(() => {
+    if (wantsExternal && !startedExternal.current) {
+      startedExternal.current = true;
+      send({ type: "vmixExternal", on: true });
+    }
+  }, [wantsExternal]);
+  useEffect(() => {
+    window.api.setVmixVideo(Boolean(liveFeed.stream), Boolean(previewFeed.stream));
+  }, [liveFeed.stream, previewFeed.stream]);
+  useEffect(() => () => window.api.setVmixVideo(false, false), []);
+  const videoNote = wantsExternal && startedExternal.current
+    ? "external"
+    : (liveDevice && liveFeed.problem) || (previewDevice && previewFeed.problem) || null;
 
   if (!vmix.enabled || !vmix.connected || !vmixState) return <ConnectPanel state={state} />;
 
@@ -109,7 +149,7 @@ export function StreamView({ state }: { state: AppState }) {
         <div className="mx-auto grid w-full max-w-[860px] grid-cols-[1fr_auto_1fr] items-center gap-3">
           <figure className="min-w-0">
             <figcaption className="mb-1 flex justify-between text-[11px] text-zinc-500"><span>PREVIEW · only you see this</span><span className="truncate pl-2 font-medium text-zinc-700">{preview?.name}</span></figcaption>
-            <Thumb input={preview} version={preview ? vmix.thumbs[preview.key] : undefined} className="rounded-lg ring-2 ring-green-600" />
+            <Pane role="Preview" input={preview} version={preview ? vmix.thumbs[preview.key] : undefined} feed={previewFeed} className="rounded-lg ring-2 ring-green-600" />
           </figure>
           <div className="grid gap-2">
             <Button variant="default" className="h-14 w-24 text-base font-semibold" disabled={!preview || preview.number === live?.number} onClick={() => send({ type: "vmixTake", transition: "Cut" })}>Take</Button>
@@ -118,7 +158,7 @@ export function StreamView({ state }: { state: AppState }) {
           <figure className="min-w-0">
             <figcaption className="mb-1 flex justify-between text-[11px] text-zinc-500"><span className="font-semibold text-red-700 dark:text-red-400">LIVE{vmixState.streaming ? " · on the stream" : ""}</span><span className="truncate pl-2 font-medium text-zinc-700">{live?.name}</span></figcaption>
             <div className="relative">
-              <Thumb input={live} version={live ? vmix.thumbs[live.key] : undefined} className="rounded-lg ring-2 ring-red-600" />
+              <Pane role="Live" input={live} version={live ? vmix.thumbs[live.key] : undefined} feed={liveFeed} className="rounded-lg ring-2 ring-red-600" />
               {vmixState.fadeToBlack ? <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/90 text-sm font-semibold text-[#fafafa]">Faded to black</div> : null}
               {showing.size ? (
                 <div className="absolute bottom-1.5 left-1.5 right-1.5 flex flex-wrap gap-1">
@@ -129,6 +169,17 @@ export function StreamView({ state }: { state: AppState }) {
           </figure>
         </div>
 
+        {videoNote ? (
+          <div className="mx-auto flex w-full max-w-[860px] items-center gap-2 text-xs text-zinc-500" role="status">
+            {videoNote === "external" ? (
+              <>
+                <span className="flex-1">Video needs vMix's External output, which is off. Showing still pictures.</span>
+                <Button size="sm" variant="outline" className="h-7" onClick={() => send({ type: "vmixExternal", on: true })}>Turn on</Button>
+              </>
+            ) : <span className="flex-1">{videoNote} Showing still pictures.</span>}
+          </div>
+        ) : null}
+
         <div className="flex items-center gap-1" role="tablist" aria-label="Input groups">
           {TABS.map((key) => (
             <Button key={key} size="sm" role="tab" aria-selected={tab === key} variant={tab === key ? "default" : "outline"} onClick={() => setTab(key)}>
@@ -136,6 +187,7 @@ export function StreamView({ state }: { state: AppState }) {
             </Button>
           ))}
           <div className="flex-1" />
+          <Button size="sm" variant="ghost" onClick={() => setVideoOpen(true)}><Video className="size-4" /> Video</Button>
           <Button size="sm" variant="ghost" onClick={() => setArrangeOpen(true)}><Settings2 className="size-4" /> Arrange inputs</Button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto pr-1">
@@ -216,6 +268,7 @@ export function StreamView({ state }: { state: AppState }) {
       </aside>
 
       <ArrangeInputsDialog state={state} open={arrangeOpen} onOpenChange={setArrangeOpen} />
+      <VideoSettingsDialog state={state} devices={devices} open={videoOpen} onOpenChange={setVideoOpen} />
     </div>
   );
 }

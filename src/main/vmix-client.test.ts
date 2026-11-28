@@ -24,9 +24,10 @@ const until = async (check: () => boolean, ms = 4000) => {
   }
 };
 
-function connect(url: string) {
+function connect(url: string, videoPlaying?: () => { live: boolean; preview: boolean }) {
   client = createVmixClient({
     getUrl: () => url,
+    videoPlaying,
     getInputs: (state) => arrange(state, {}),
     onChange: () => undefined,
     snapshotDir: mkdtempSync(join(tmpdir(), "vmix-snaps-")),
@@ -71,4 +72,15 @@ describe("vMix connection", () => {
     expect(vmix.connection()).toMatchObject({ connected: false });
     expect(vmix.connection().error).toContain("Web Controller");
   });
+
+  it("skips snapshots of Preview and Live while they play real video", async () => {
+    mock = await startMockVmix({ preview: 3, active: 1 });
+    const vmix = connect(mock.url, () => ({ live: true, preview: true }));
+    await until(() => mock!.calls.filter((call) => call.startsWith("SnapshotInput")).length >= 6, 8000);
+    const snapped = mock.calls.filter((call) => call.startsWith("SnapshotInput")).slice(0, 6);
+    // Round-robin through the cards only: the first turns never jump to Preview and Live together.
+    const priorityPairs = snapped.slice(0, 2).every((call) => call === `SnapshotInput:${inputKey(1)}` || call === `SnapshotInput:${inputKey(3)}`);
+    expect(priorityPairs).toBe(false);
+    expect(vmix.connection().connected).toBe(true);
+  }, 15_000);
 });

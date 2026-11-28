@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrange, callsFor, callUrl, cleanName, parseVmixXml, strayOverlays, type VmixState } from "./vmix";
+import { arrange, callsFor, callUrl, cleanName, parseVmixXml, pickVideoDevice, strayOverlays, type VmixState } from "./vmix";
 import { inputKey, vmixXml } from "./vmix-fixture";
 
 const base = { preview: 6, active: 1, overlays: [17, null, null, null], streaming: true, recording: false, fadeToBlack: false };
@@ -101,5 +101,39 @@ describe("what each button sends", () => {
 
   it("builds vMix API addresses", () => {
     expect(callUrl("http://127.0.0.1:8088", { Function: "OverlayInput2In", Input: "abc def" })).toBe("http://127.0.0.1:8088/api/?Function=OverlayInput2In&Input=abc+def");
+  });
+});
+
+describe("moving pictures", () => {
+  const devices = [
+    { deviceId: "a", label: "Integrated Webcam" },
+    { deviceId: "b", label: "vMix Video External 2" },
+    { deviceId: "c", label: "vMix Video YU12" },
+    { deviceId: "d", label: "vMix Video" },
+  ];
+
+  it("reads whether vMix's External output is on", () => {
+    expect(parse().external).toBe(false);
+    expect(parseVmixXml(vmixXml({ ...base, external: true })).external).toBe(true);
+  });
+
+  it("plays vMix's program webcam on Live by itself, never the laptop camera", () => {
+    expect(pickVideoDevice(devices, "live", undefined)?.deviceId).toBe("d");
+    expect(pickVideoDevice(devices, "live", "auto")?.deviceId).toBe("d");
+    expect(pickVideoDevice(devices.slice(0, 3), "live", "auto")).toBeNull();
+    expect(pickVideoDevice(devices, "live", "off")).toBeNull();
+  });
+
+  it("keeps Preview as still pictures unless a webcam is chosen", () => {
+    expect(pickVideoDevice(devices, "preview", undefined)).toBeNull();
+    expect(pickVideoDevice(devices, "preview", "auto")).toBeNull();
+    expect(pickVideoDevice(devices, "preview", "vMix Video External 2")?.deviceId).toBe("b");
+    expect(pickVideoDevice(devices, "preview", "Gone camera")).toBeNull();
+  });
+
+  it("switches External on only when it is off", () => {
+    const state = parse();
+    expect(callsFor({ type: "vmixExternal", on: true }, state, [])).toEqual([{ Function: "StartExternal" }]);
+    expect(callsFor({ type: "vmixExternal", on: true }, { ...state, external: true }, [])).toEqual([]);
   });
 });

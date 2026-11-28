@@ -39,7 +39,7 @@ describe("stream console", () => {
     vmix = await startMockVmix({ preview: 3, active: 1 });
     app = await electron.launch({
       args: ["."],
-      env: { ...process.env, NODE_ENV: "test", SERVICE_TIMER_E2E_FORCE_DUAL: "1", SERVICE_TIMER_USER_DATA: await mkdtemp(join(tmpdir(), "service-timer-e2e-")) },
+      env: { ...process.env, NODE_ENV: "test", SERVICE_TIMER_E2E_FORCE_DUAL: "1", SERVICE_TIMER_E2E_FAKE_CAMERA: "1", SERVICE_TIMER_USER_DATA: await mkdtemp(join(tmpdir(), "service-timer-e2e-")) },
     });
     control = await findWindow('header:has-text("Service Timer")');
     await control.setViewportSize({ width: 1366, height: 720 });
@@ -129,4 +129,41 @@ describe("stream console", () => {
     await cards.getByRole("button", { name: "Reconnect Lyrics full screen" }).click();
     await until(() => vmix.calls.includes(`NDISelectSourceByName:${inputKey(6)}`));
   }, 30_000);
+
+  it("plays vMix's webcam in Live and Preview, switching External on, and falls back to stills", async () => {
+    const kind = (role: string) => consoleArea().getByTestId(`${role}-kind`).textContent();
+    // The pretend camera isn't called vMix Video, so nothing plays by itself and External stays off.
+    expect(await kind("live")).toBe("Still");
+    expect(vmix.calls).not.toContain("StartExternal");
+
+    await consoleArea().getByRole("button", { name: "Video" }).click();
+    await control.getByRole("combobox", { name: "Live video" }).click();
+    await control.getByRole("option", { name: "fake_device_0" }).click();
+    await until(() => vmix.calls.includes("StartExternal"));
+    await control.getByRole("combobox", { name: "Preview video" }).click();
+    await control.getByRole("option", { name: "fake_device_0" }).click();
+    if (shots) await control.screenshot({ path: join(shots, "stream-video-settings.png") });
+    await control.getByRole("button", { name: "Done" }).click();
+
+    const playing = (label: string) => control.getByLabel(label).evaluate((video: HTMLVideoElement) => video.videoWidth > 0 && !video.paused);
+    await expect.poll(() => playing("Live video"), { timeout: 10_000 }).toBe(true);
+    await expect.poll(() => playing("Preview video"), { timeout: 10_000 }).toBe(true);
+    expect(await kind("live")).toBe("Video");
+    expect(await kind("preview")).toBe("Video");
+    if (shots) await control.screenshot({ path: join(shots, "stream-video.png") });
+
+    // External switched off in vMix: back to stills, with a way to switch it on again.
+    vmix.state.external = false;
+    await expect.poll(() => kind("live"), { timeout: 5_000 }).toBe("Still");
+    await consoleArea().getByRole("status").getByRole("button", { name: "Turn on" }).click();
+    await expect.poll(() => kind("live"), { timeout: 10_000 }).toBe("Video");
+
+    // Back to still pictures.
+    await consoleArea().getByRole("button", { name: "Video" }).click();
+    await control.getByRole("combobox", { name: "Live video" }).click();
+    await control.getByRole("option", { name: "Still pictures" }).click();
+    await control.getByRole("button", { name: "Done" }).click();
+    await expect.poll(() => kind("live"), { timeout: 5_000 }).toBe("Still");
+    expect(await control.getByLabel("Live video").count()).toBe(0);
+  }, 60_000);
 });

@@ -35,7 +35,7 @@ export function ArrangeInputsDialog({ state, open, onOpenChange }: { state: AppS
 
   const save = () => {
     const inputs = { ...(state.settings.vmix?.inputs ?? {}), ...draft };
-    send({ type: "saveSettings", settings: { ...state.settings, vmix: { enabled: true, url: url.trim() || state.vmix.url, inputs } } });
+    send({ type: "saveSettings", settings: { ...state.settings, vmix: { ...state.settings.vmix, enabled: true, url: url.trim() || state.vmix.url, inputs } } });
     toast.success("Inputs arranged");
     onOpenChange(false);
   };

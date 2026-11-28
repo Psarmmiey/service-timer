@@ -173,6 +173,8 @@ export type Api = {
   getReport: (id: string) => Promise<ServiceRecord | null>;
   /** A small picture of a vMix input, as a data URL. */
   getVmixThumb: (key: string) => Promise<string | null>;
+  /** Tell the main process which panes are playing real video, so it skips their snapshots. */
+  setVmixVideo: (live: boolean, preview: boolean) => void;
   /** Every record whose service date is between from and to (YYYY-MM-DD, inclusive). */
   getReportsBetween: (from: string, to: string) => Promise<ServiceRecord[]>;
 };

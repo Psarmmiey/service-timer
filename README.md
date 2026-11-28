@@ -59,7 +59,9 @@ One installation offers more than one app: **Timer** and **Stream** (Hallel may 
 The **Stream** app (switch it on in Settings > Apps) is a simpler front for vMix, for volunteers who find vMix confusing. vMix still does the work underneath.
 
 - **Preview, then Take.** Click an input's card to load it into Preview (green), check it, then press **Take** (or **Fade**) to send it live (red).
-- **Input cards** with a picture of each input, grouped into Cameras, Worship and Word, Slides and Videos. Pictures are stills refreshed every few seconds (Preview and Live about once a second), not video.
+- **Live as real video** from vMix's own **vMix Video** webcam (vMix's External output), on every vMix edition including HD. It shows exactly what's going out, graphics on top included. The console switches External on when it needs it, and falls back to still pictures if the webcam isn't there.
+- **Preview as real video** on vMix 4K, Pro or MAX: in vMix, click the cog beside **External**, set **Output 2** to **Preview**, then choose **vMix Video External 2** under **Video** on the Stream screen. On HD, Preview is a still refreshed about once a second.
+- **Input cards** with a picture of each input, grouped into Cameras, Worship and Word, Slides and Videos. Card pictures are stills refreshed every few seconds.
 - **On top of the picture** has its own list (logo, giving details, sermon title, lyrics over camera). Tap to show, tap again to take off. Cameras and full-screen slides can't be put on top from here.
 - **Clear everything on top** and **Back to camera** (clears overlays, lifts fade to black and cuts to the camera) are always in the same place.
 - If a camera or full-screen input ends up on an overlay in vMix (the usual cause of a black or stuck stream), a red bar says so with a **Fix it** button.

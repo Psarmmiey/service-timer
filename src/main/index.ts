@@ -70,7 +70,9 @@ function isVmixSettings(value: unknown): value is VmixSettings {
     && (setup.name === undefined || (typeof setup.name === "string" && setup.name.length <= 60))
     && (setup.group === undefined || (typeof setup.group === "string" && GROUPS.has(setup.group)))
     && (setup.channel === undefined || (isInteger(setup.channel) && setup.channel >= 1 && setup.channel <= 4))
-    && (setup.ndiSource === undefined || (typeof setup.ndiSource === "string" && setup.ndiSource.length <= 200)));
+    && (setup.ndiSource === undefined || (typeof setup.ndiSource === "string" && setup.ndiSource.length <= 200)))
+    && (value.video === undefined || (isRecord(value.video)
+      && [value.video.live, value.video.preview].every((choice) => choice === undefined || (typeof choice === "string" && choice.length <= 200))));
 }
 
 function isSettings(value: unknown): value is Settings {
@@ -188,6 +190,7 @@ function isTimerCommand(value: unknown): value is TimerCommand {
       return true;
     case "vmixStreaming":
     case "vmixRecording":
+    case "vmixExternal":
       return typeof value.on === "boolean";
     case "exportReport":
       return typeof value.id === "string" && (value.format === "csv" || value.format === "pdf" || value.format === "print");
@@ -412,6 +415,9 @@ async function syncWebControl(): Promise<void> {
 
 const DEFAULT_VMIX: VmixSettings = { enabled: false, url: "http://127.0.0.1:8088", inputs: {} };
 
+/** Which panes in the control window are playing real video from vMix right now. */
+let vmixVideoPlaying = { live: false, preview: false };
+
 /** Apps this computer uses. The timer is on unless switched off; Stream is off unless switched on. */
 const timerOn = () => settings.apps?.timer !== false;
 const streamOn = () => settings.apps?.stream === true;
@@ -421,6 +427,8 @@ const vmixClient = createVmixClient({
   getUrl: () => vmixSettings().url,
   getInputs: (vmixState) => arrange(vmixState, vmixSettings().inputs),
   onChange: () => broadcastState(),
+  // Panes playing real video don't need snapshots, which saves vMix the work.
+  videoPlaying: () => vmixVideoPlaying,
   snapshotDir: join(app.getPath("temp"), `service-timer-vmix-${process.pid}`),
   makeThumb: async (path) => {
     const image = nativeImage.createFromPath(path);
@@ -1023,6 +1031,9 @@ function afterRunChange(before: RunState, now: number, cause: Cause): void {
 
 function registerIpc(): void {
   ipcMain.on("command", (_, payload: unknown) => handleCommand(payload));
+  ipcMain.on("vmix:video", (_, live: unknown, preview: unknown) => {
+    vmixVideoPlaying = { live: live === true, preview: preview === true };
+  });
   ipcMain.handle("reports:between", (_, from: unknown, to: unknown) => (
     typeof from === "string" && typeof to === "string" ? recordsBetween(from, to) : []
   ));
@@ -1190,6 +1201,12 @@ function loadPersistentData(): void {
   }
   persistRunState();
   loadReports();
+}
+
+// Tests play Chromium's pretend camera instead of vMix's webcam.
+if (process.env.NODE_ENV === "test" && process.env.SERVICE_TIMER_E2E_FAKE_CAMERA === "1") {
+  app.commandLine.appendSwitch("use-fake-device-for-media-stream");
+  app.commandLine.appendSwitch("use-fake-ui-for-media-stream");
 }
 
 const singleInstanceLock = app.requestSingleInstanceLock();

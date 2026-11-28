@@ -24,6 +24,8 @@ export type VmixState = {
   streaming: boolean;
   recording: boolean;
   fadeToBlack: boolean;
+  /** vMix's External output, which feeds the "vMix Video" webcams the console plays. */
+  external: boolean;
   version: string;
 };
 
@@ -47,11 +49,20 @@ export type InputSetup = {
   ndiSource?: string;
 };
 
+/**
+ * Where the moving pictures for Preview and Live come from: a webcam name, "auto" or "off".
+ * Live is "auto" unless set (the "vMix Video" webcam when there is one); Preview is "off" unless
+ * set, because only vMix 4K, Pro and MAX can send Preview to a webcam (External 2).
+ */
+export type VideoChoice = "auto" | "off" | string;
+export type VmixVideoSettings = { live?: VideoChoice; preview?: VideoChoice };
+
 export type VmixSettings = {
   enabled: boolean;
   /** Usually http://127.0.0.1:8088 (vMix Settings, Web Controller). */
   url: string;
   inputs: Record<string, InputSetup>;
+  video?: VmixVideoSettings;
 };
 
 // ---------- Reading vMix's XML ----------
@@ -97,6 +108,7 @@ export function parseVmixXml(xml: string): VmixState {
     streaming: yes("streaming"),
     recording: yes("recording"),
     fadeToBlack: yes("fadeToBlack"),
+    external: yes("external"),
     version: tagText(xml, "version") ?? "",
   };
 }
@@ -182,7 +194,8 @@ export type VmixCommand =
   | { type: "vmixBackToCamera" }
   | { type: "vmixReconnect"; key: string }
   | { type: "vmixStreaming"; on: boolean }
-  | { type: "vmixRecording"; on: boolean };
+  | { type: "vmixRecording"; on: boolean }
+  | { type: "vmixExternal"; on: boolean };
 
 /** One vMix API call: Function plus optional Input, Value and Duration. */
 export type VmixCall = { Function: string; Input?: string; Value?: string; Duration?: number };
@@ -223,6 +236,9 @@ export function callsFor(command: VmixCommand, state: VmixState, inputs: Arrange
       return [{ Function: command.on ? "StartStreaming" : "StopStreaming" }];
     case "vmixRecording":
       return [{ Function: command.on ? "StartRecording" : "StopRecording" }];
+    case "vmixExternal":
+      if (command.on === state.external) return [];
+      return [{ Function: command.on ? "StartExternal" : "StopExternal" }];
   }
 }
 
@@ -238,4 +254,22 @@ export function callUrl(base: string, call: VmixCall): string {
   if (call.Value !== undefined) url.searchParams.set("Value", call.Value);
   if (call.Duration !== undefined) url.searchParams.set("Duration", String(call.Duration));
   return url.toString();
+}
+
+// ---------- Moving pictures ----------
+
+export type VideoDevice = { deviceId: string; label: string };
+
+/** vMix's program webcam: "vMix Video", not "vMix Video External 2" or the YU12 variant. */
+const isProgramWebcam = (label: string) => /^vmix video\b/i.test(label.trim()) && !/external|yu12/i.test(label);
+
+/**
+ * The webcam to play in the Preview or Live pane, or null for still pictures. Live on "auto"
+ * finds vMix's program webcam; anything else must match a webcam name exactly.
+ */
+export function pickVideoDevice(devices: VideoDevice[], role: "live" | "preview", choice: VideoChoice | undefined): VideoDevice | null {
+  const wanted = choice ?? (role === "live" ? "auto" : "off");
+  if (wanted === "off") return null;
+  if (wanted === "auto") return role === "live" ? devices.find((device) => isProgramWebcam(device.label)) ?? null : null;
+  return devices.find((device) => device.label === wanted) ?? null;
 }

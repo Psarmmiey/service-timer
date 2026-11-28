@@ -20,6 +20,9 @@ const api: Api = {
   getVmixThumb(key: string) {
     return ipcRenderer.invoke("vmix:thumb", key);
   },
+  setVmixVideo(live: boolean, preview: boolean) {
+    ipcRenderer.send("vmix:video", live, preview);
+  },
   getReport(id: string) {
     return ipcRenderer.invoke("report:get", id);
   },

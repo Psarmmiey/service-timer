@@ -16,6 +16,8 @@ export type VmixClientOptions = {
   /** The church's arrangement, to know which inputs deserve a picture. */
   getInputs: (state: VmixState) => ArrangedInput[];
   onChange: () => void;
+  /** Panes showing real video, which need no snapshots. */
+  videoPlaying?: () => { live: boolean; preview: boolean };
   /** Folder vMix can write snapshots into (it runs on the same computer). */
   snapshotDir: string;
   /** Read a snapshot file and return a small JPEG data URL, or null if it isn't ready. */
@@ -103,8 +105,9 @@ export function createVmixClient(options: VmixClientOptions): VmixClient {
     const inputs = options.getInputs(state).filter((input) => input.group !== "hidden");
     if (!inputs.length) return undefined;
     const now = Date.now();
+    const playing = options.videoPlaying?.() ?? { live: false, preview: false };
     if (now - lastPriorityAt > 1000) {
-      const priority = [state.active, state.preview]
+      const priority = [playing.live ? 0 : state.active, playing.preview ? 0 : state.preview]
         .map((number) => inputs.find((input) => input.number === number))
         .filter((input): input is ArrangedInput => Boolean(input))
         .sort((a, b) => (thumbs.get(a.key)?.at ?? 0) - (thumbs.get(b.key)?.at ?? 0));

@@ -27,7 +27,7 @@ export function inputKey(number: number): string {
   return `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
 }
 
-export type FixtureState = { preview: number; active: number; overlays: (number | null)[]; streaming: boolean; recording: boolean; fadeToBlack: boolean };
+export type FixtureState = { preview: number; active: number; overlays: (number | null)[]; streaming: boolean; recording: boolean; fadeToBlack: boolean; external?: boolean };
 
 export function vmixXml(state: FixtureState, inputs = CHURCH_INPUTS): string {
   const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
@@ -40,5 +40,5 @@ export function vmixXml(state: FixtureState, inputs = CHURCH_INPUTS): string {
     return value ? `<overlay number="${channel}">${value}</overlay>` : `<overlay number="${channel}"/>`;
   }).join("");
   const flag = (value: boolean) => (value ? "True" : "False");
-  return `<vmix><version>29.0.0.50</version><edition>HD</edition><inputs>${items}</inputs><overlays>${overlays}</overlays><preview>${state.preview}</preview><active>${state.active}</active><fadeToBlack>${flag(state.fadeToBlack)}</fadeToBlack><transitions><transition number="1" effect="Fade" duration="500"/></transitions><recording>${flag(state.recording)}</recording><external>False</external><streaming>${flag(state.streaming)}</streaming><playList>False</playList><multiCorder>False</multiCorder></vmix>`;
+  return `<vmix><version>29.0.0.50</version><edition>HD</edition><inputs>${items}</inputs><overlays>${overlays}</overlays><preview>${state.preview}</preview><active>${state.active}</active><fadeToBlack>${flag(state.fadeToBlack)}</fadeToBlack><transitions><transition number="1" effect="Fade" duration="500"/></transitions><recording>${flag(state.recording)}</recording><external>${flag(state.external ?? false)}</external><streaming>${flag(state.streaming)}</streaming><playList>False</playList><multiCorder>False</multiCorder></vmix>`;
 }

@@ -55,6 +55,8 @@ export async function startMockVmix(initial: Partial<FixtureState> = {}): Promis
     else if (fn === "StopStreaming") state.streaming = false;
     else if (fn === "StartRecording") state.recording = true;
     else if (fn === "StopRecording") state.recording = false;
+    else if (fn === "StartExternal") state.external = true;
+    else if (fn === "StopExternal") state.external = false;
     else if (fn === "SnapshotInput" && input) {
       const path = url.searchParams.get("Value");
       if (path) writeFileSync(path, PICTURES[input % PICTURES.length]!);
