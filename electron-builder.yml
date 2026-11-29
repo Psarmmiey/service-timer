@@ -47,6 +47,8 @@ mac:
   identity: "-"
   # Ad-hoc signed until there is an Apple Developer account (MAC-3); hardened runtime needs real signing.
   hardenedRuntime: false
+  extendInfo:
+    NSCameraUsageDescription: Service Timer shows the vMix Video webcam in the Stream console.
   target:
     - target: dmg
       arch:

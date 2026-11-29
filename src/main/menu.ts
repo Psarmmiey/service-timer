@@ -18,6 +18,8 @@ export type MenuContext = {
   displays: DisplayOption[];
   /** Updates only work in installed builds. */
   canUpdate: boolean;
+  /** Which apps this computer uses; menus for the others are left out. Timer only if not given. */
+  apps?: { timer: boolean; stream: boolean };
   command: (command: TimerCommand) => void;
   /** Ask the control window to open something, such as Plans or Settings. */
   ui: (action: MenuAction) => void;
@@ -32,6 +34,7 @@ export type MenuContext = {
 export function menuTemplate(context: MenuContext): MenuItemConstructorOptions[] {
   const mac = context.platform === "darwin";
   const { command, ui, settings } = context;
+  const timer = context.apps?.timer ?? true;
   const saveSettings = (patch: Partial<Settings>) => command({ type: "saveSettings", settings: { ...settings, ...patch } });
 
   const startLabel = context.status === "paused" ? "Resume (Space)" : context.live ? "Pause (Space)" : "Start Service (Space)";
@@ -57,12 +60,16 @@ export function menuTemplate(context: MenuContext): MenuItemConstructorOptions[]
   const fileMenu: MenuItemConstructorOptions = {
     label: "File",
     submenu: [
-      { label: "Plans…", accelerator: "CmdOrCtrl+E", click: () => ui("plans") },
-      { label: "Paste Running Order…", accelerator: "CmdOrCtrl+Shift+V", click: () => ui("pastePlan") },
-      { label: "Import Plan or CSV…", accelerator: "CmdOrCtrl+O", click: () => ui("importPlans") },
-      { label: "Back Up All Plans…", accelerator: "CmdOrCtrl+Shift+S", click: () => ui("backupPlans") },
-      { type: "separator" },
-      { label: "Service Reports…", click: () => ui("reports") },
+      ...(timer
+        ? [
+          { label: "Plans…", accelerator: "CmdOrCtrl+E", click: () => ui("plans") },
+          { label: "Paste Running Order…", accelerator: "CmdOrCtrl+Shift+V", click: () => ui("pastePlan") },
+          { label: "Import Plan or CSV…", accelerator: "CmdOrCtrl+O", click: () => ui("importPlans") },
+          { label: "Back Up All Plans…", accelerator: "CmdOrCtrl+Shift+S", click: () => ui("backupPlans") },
+          { type: "separator" } as const,
+          { label: "Service Reports…", click: () => ui("reports") },
+        ] satisfies MenuItemConstructorOptions[]
+        : []),
       ...(mac
         ? []
         : [
@@ -112,9 +119,13 @@ export function menuTemplate(context: MenuContext): MenuItemConstructorOptions[]
   const viewMenu: MenuItemConstructorOptions = {
     label: "View",
     submenu: [
-      { label: "Show the Timer On", submenu: stageScreens },
-      { label: "Which Screen Is Which?", click: () => command({ type: "identifyDisplays" }) },
-      { type: "separator" },
+      ...(timer
+        ? [
+          { label: "Show the Timer On", submenu: stageScreens },
+          { label: "Which Screen Is Which?", click: () => command({ type: "identifyDisplays" }) },
+          { type: "separator" } as const,
+        ] satisfies MenuItemConstructorOptions[]
+        : []),
       {
         label: "Theme",
         submenu: (["system", "light", "dark"] as const).map((theme): MenuItemConstructorOptions => ({
@@ -139,10 +150,14 @@ export function menuTemplate(context: MenuContext): MenuItemConstructorOptions[]
   const helpMenu: MenuItemConstructorOptions = {
     role: "help",
     submenu: [
-      { label: "Show the Walkthrough (?)", click: () => ui("walkthrough") },
-      { label: "Keyboard Shortcuts", click: () => ui("shortcuts") },
-      { label: "Phone Control…", click: () => ui("phone") },
-      { type: "separator" },
+      ...(timer
+        ? [
+          { label: "Show the Walkthrough (?)", click: () => ui("walkthrough") },
+          { label: "Keyboard Shortcuts", click: () => ui("shortcuts") },
+          { label: "Phone Control…", click: () => ui("phone") },
+          { type: "separator" } as const,
+        ] satisfies MenuItemConstructorOptions[]
+        : []),
       { label: "Operator Guide", click: () => context.openLink(GUIDE_URL) },
       { label: "Report a Problem", click: () => context.openLink(ISSUES_URL) },
       ...(mac
@@ -155,5 +170,5 @@ export function menuTemplate(context: MenuContext): MenuItemConstructorOptions[]
     ],
   };
 
-  return [...(mac ? [appMenu] : []), fileMenu, editMenu, timerMenu, viewMenu, ...(mac ? [windowMenu] : []), helpMenu];
+  return [...(mac ? [appMenu] : []), fileMenu, editMenu, ...(timer ? [timerMenu] : []), viewMenu, ...(mac ? [windowMenu] : []), helpMenu];
 }

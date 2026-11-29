@@ -1,8 +1,33 @@
 import type { ReportListEntry, ServiceRecord } from "./report";
+import type { ArrangedInput, VmixCommand, VmixSettings, VmixState } from "./vmix";
 import type { Period } from "./period-report";
 import type { Command, DerivedView, Plan } from "../engine";
 
+/** The Stream console's view of vMix, sent to the control window. */
+export type VmixStatus = {
+  enabled: boolean;
+  url: string;
+  connected: boolean;
+  error?: string;
+  state?: VmixState;
+  /** Every input with the church's arrangement applied. */
+  inputs: ArrangedInput[];
+  /** Inputs on an overlay that shouldn't be there (a camera or full-screen slide). */
+  strays: ArrangedInput[];
+  /** key → when its picture last changed. */
+  thumbs: Record<string, number>;
+};
+
+/** The apps one installation can offer. Each computer chooses which it uses. */
+export type AppName = "timer" | "stream";
+
 export type Settings = {
+  /** Which apps this computer uses. Timer on and Stream off unless changed. */
+  apps?: { timer?: boolean; stream?: boolean };
+  /** What opens at launch: one app, or a choice each time. */
+  startApp?: AppName | "ask";
+  /** The Stream console (vMix control). Off until set up. */
+  vmix?: VmixSettings;
   stageDisplayId?: number;
   timeUpStyle: "whole-screen" | "digits";
   pulse: boolean;
@@ -79,6 +104,7 @@ export type TimerCommand =
   | { type: "checkForUpdates" }
   | { type: "skipAutoStartToday" }
   | { type: "newPhonePin" }
+  | VmixCommand
   | { type: "exportReport"; id: string; format: "csv" | "pdf" | "print" }
   | { type: "deleteReport"; id: string }
   | { type: "exportPeriod"; period: Period; planName?: string; format: "csv" | "pdf" | "print" }
@@ -115,6 +141,7 @@ export type AppState = {
   web: WebControlStatus;
   /** Past services, newest first. */
   reports: ReportListEntry[];
+  vmix: VmixStatus;
   /** The last service that ended (not a short test), to offer its report. */
   lastEndedReportId?: string;
 };
@@ -144,6 +171,10 @@ export type Api = {
   onState: (callback: (state: AppState) => void) => () => void;
   onMenu: (callback: (action: MenuAction, file?: MenuFile) => void) => () => void;
   getReport: (id: string) => Promise<ServiceRecord | null>;
+  /** A small picture of a vMix input, as a data URL. */
+  getVmixThumb: (key: string) => Promise<string | null>;
+  /** Tell the main process which panes are playing real video, so it skips their snapshots. */
+  setVmixVideo: (live: boolean, preview: boolean) => void;
   /** Every record whose service date is between from and to (YYYY-MM-DD, inclusive). */
   getReportsBetween: (from: string, to: string) => Promise<ServiceRecord[]>;
 };
