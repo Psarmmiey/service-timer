@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0](https://github.com/Psarmmiey/service-timer/compare/v0.4.0...v0.5.0) (2026-11-29)
+
+
+### New
+
+* choose the apps each computer uses, with Stream off by default ([1c5cfed](https://github.com/Psarmmiey/service-timer/commit/1c5cfed13c18177a8812d8ccf34ae36edb0200aa))
+* real video in the Stream console's Preview and Live from vMix's webcam ([6f524de](https://github.com/Psarmmiey/service-timer/commit/6f524dec8ab8ae3ede26ff7a8dc666434a25c29f))
+* skip items during a service, from the laptop or a phone ([9eb608b](https://github.com/Psarmmiey/service-timer/commit/9eb608be2d58e2c3671ac78c2a26c41a3fa0330e))
+* skip items during a service, from the laptop or a phone ([26b8cef](https://github.com/Psarmmiey/service-timer/commit/26b8cef9fed7d56fe198922d941c16d5beeefacd))
+* Stream console, a simpler front for vMix ([1e9b62c](https://github.com/Psarmmiey/service-timer/commit/1e9b62c30f0b9f8708073dd37544eb66c8820691))
+* Stream console, a simpler front for vMix ([12805de](https://github.com/Psarmmiey/service-timer/commit/12805de027f4528e24cbbedfaeb5c5337a682077))
+
 ## [0.4.0](https://github.com/Psarmmiey/service-timer/compare/v0.3.0...v0.4.0) (2026-11-28)
 
 
