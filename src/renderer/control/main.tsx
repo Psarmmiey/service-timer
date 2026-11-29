@@ -14,6 +14,7 @@ import {
   Plus,
   Radio,
   RotateCcw,
+  SkipForward,
   Settings,
   Square,
 } from "lucide-react";
@@ -121,19 +122,41 @@ function StartNowDialog({ target, onClose }: { target: StartNowTarget | null; on
         <DialogTitle>Start {target?.title} now?</DialogTitle>
         <DialogDescription>
           {target?.ending ? `${target.ending} ends now and ` : ""}{target?.title} starts with its full {target?.minutes} min.
-          {between.length ? ` ${between.join(", ")} ${between.length === 1 ? "stays" : "stay"} in the order for later.` : ""}
+          {between.length ? ` ${between.join(", ")} ${between.length === 1 ? "is" : "are"} in between: do ${between.length === 1 ? "it" : "them"} later, or skip ${between.length === 1 ? "it" : "them"} today?` : ""}
         </DialogDescription>
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button
-            variant="default"
-            onClick={() => {
-              if (target) send({ type: "startNow", index: target.index });
-              onClose();
-            }}
-          >
-            Start now
-          </Button>
+          {between.length ? (
+            <>
+              <Button
+                onClick={() => {
+                  if (target) send({ type: "startNow", index: target.index });
+                  onClose();
+                }}
+              >
+                Start now, do {between.length === 1 ? "it" : "them"} later
+              </Button>
+              <Button
+                variant="default"
+                onClick={() => {
+                  if (target) send({ type: "startNow", index: target.index, skipBetween: true });
+                  onClose();
+                }}
+              >
+                Start now, skip {between.length === 1 ? "it" : "them"}
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="default"
+              onClick={() => {
+                if (target) send({ type: "startNow", index: target.index });
+                onClose();
+              }}
+            >
+              Start now
+            </Button>
+          )}
         </div>
       </DialogContent>
     </Dialog>
@@ -918,6 +941,7 @@ function ControlApp() {
             <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1">
               {view.scheduleRows.map((row) => {
                 const upcoming = row.status === "upcoming" && live;
+                const skippedUpcoming = upcoming && row.skipped;
                 const current = row.status === "current";
                 return (
                   <div
@@ -936,29 +960,42 @@ function ControlApp() {
                       if (event.key === "ArrowUp") { event.preventDefault(); reorder({ type: "moveUp", index: row.index }, "Item moved up"); }
                       if (event.key === "ArrowDown") { event.preventDefault(); reorder({ type: "moveDown", index: row.index }, "Item moved down"); }
                     }}
-                    className={`grid min-h-12 grid-cols-[20px_40px_40px_1fr_auto] items-center gap-2 rounded-lg px-2 py-1.5 text-xs ${
-                      current ? "bg-zinc-100 font-semibold" : row.status === "done" ? "text-zinc-400" : "text-zinc-700"
+                    className={`group grid min-h-12 grid-cols-[20px_40px_40px_1fr_auto] items-center gap-2 rounded-lg px-2 py-1.5 text-xs ${
+                      current ? "bg-zinc-100 font-semibold" : row.status === "done" || skippedUpcoming ? "text-zinc-400" : "text-zinc-700"
                     }`}
                   >
                     <span>{upcoming ? <GripVertical className="size-4 cursor-grab text-zinc-400" /> : null}</span>
                     <span className="tabular-nums">{formatClock(row.scheduledStart)}</span>
                     <span className="tabular-nums text-zinc-500">{row.actualStart ? formatClock(row.actualStart) : ""}</span>
                     <span className="min-w-0">
-                      <span className={`block truncate ${row.skipped ? "line-through" : ""}`} title={row.item.title}>{row.item.title}</span>
+                      <span className={`line-clamp-2 break-words ${row.skipped ? "line-through" : ""}`} title={row.item.title}>{row.item.title}</span>
                       <span className="block font-normal text-zinc-500">{row.item.minutes} min</span>
                     </span>
-                    {row.status === "upcoming" && !live ? <span /> : upcoming ? (
+                    {row.status === "upcoming" && !live ? <span /> : skippedUpcoming ? (
                       <span className="flex items-center gap-1">
-                        <Tooltip label="Move up"><Button aria-label={`Move ${row.item.title} up`} variant="ghost" size="icon" className="size-8" onClick={() => reorder({ type: "moveUp", index: row.index }, "Item moved up")}><ArrowUp className="size-4" /></Button></Tooltip>
-                        <Tooltip label="Move down"><Button aria-label={`Move ${row.item.title} down`} variant="ghost" size="icon" className="size-8" onClick={() => reorder({ type: "moveDown", index: row.index }, "Item moved down")}><ArrowDown className="size-4" /></Button></Tooltip>
+                        <Badge className="h-6 px-2 text-[11px]">Skipped</Badge>
+                        <Button aria-label={`Bring back ${row.item.title}`} size="sm" className="h-8 px-2" onClick={() => {
+                          send({ type: "unskipUpcoming", index: row.index });
+                          toast.success(`${row.item.title} is back in`);
+                        }}>Bring back</Button>
+                      </span>
+                    ) : upcoming ? (
+                      <span className="flex items-center gap-1">
+                        <Tooltip label="Move up"><Button aria-label={`Move ${row.item.title} up`} variant="ghost" size="icon" className="size-8 hidden group-hover:inline-flex group-focus-within:inline-flex" onClick={() => reorder({ type: "moveUp", index: row.index }, "Item moved up")}><ArrowUp className="size-4" /></Button></Tooltip>
+                        <Tooltip label="Move down"><Button aria-label={`Move ${row.item.title} down`} variant="ghost" size="icon" className="size-8 hidden group-hover:inline-flex group-focus-within:inline-flex" onClick={() => reorder({ type: "moveDown", index: row.index }, "Item moved down")}><ArrowDown className="size-4" /></Button></Tooltip>
                         <Button aria-label={`Do ${row.item.title} next`} size="sm" className="h-8 px-2" onClick={() => reorder({ type: "doNext", index: row.index }, `${row.item.title} is next`)}>Do next</Button>
-                        <Tooltip label="Start now"><Button aria-label={`Start ${row.item.title} now`} variant="ghost" size="icon" className="size-8" onClick={() => setStartNowTarget({
+                        <Tooltip label="Start now"><Button aria-label={`Start ${row.item.title} now`} variant="ghost" size="icon" className="size-8 hidden group-hover:inline-flex group-focus-within:inline-flex" onClick={() => setStartNowTarget({
                           index: row.index,
                           title: row.item.title,
                           minutes: row.item.minutes,
                           ending: view.current?.title,
-                          between: view.scheduleRows.filter((other) => other.status === "upcoming" && other.index < row.index).map((other) => other.item.title),
+                          between: view.scheduleRows.filter((other) => other.status === "upcoming" && !other.skipped && other.index < row.index).map((other) => other.item.title),
                         })}><Play className="size-4" /></Button></Tooltip>
+                        <Tooltip label="Skip today"><Button aria-label={`Skip ${row.item.title}`} variant="ghost" size="icon" className="size-8" onClick={() => {
+                          const index = row.index;
+                          send({ type: "skipUpcoming", index });
+                          toast.success(`${row.item.title} skipped`, { duration: 10_000, action: { label: "Undo", onClick: () => send({ type: "unskipUpcoming", index }) } });
+                        }}><SkipForward className="size-4" /></Button></Tooltip>
                       </span>
                     ) : (
                       <Badge className={`h-6 px-2 text-[11px] ${current && overrun ? "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300" : current && view.paused ? "border-amber-400 bg-amber-400 text-[#18181b]" : current ? "border-zinc-950 bg-zinc-950 text-zinc-50" : ""}`}>
@@ -971,7 +1008,7 @@ function ControlApp() {
             </div>
             <div className="border-t border-zinc-100 p-3">
               <Button className="h-10 w-full border-dashed" disabled={!live} onClick={() => setAddItemOpen(true)} data-tour="add-item"><Plus className="size-4" /> Add item after current</Button>
-              <p className="mt-2 text-[10px] text-zinc-500">Drag upcoming items, or move them with Alt+↑ and Alt+↓.</p>
+              <p className="mt-2 text-[10px] text-zinc-500">Point at an upcoming item to move it or start it now. Skipped items stay listed; Next passes over them.</p>
             </div>
           </aside>
         </div>

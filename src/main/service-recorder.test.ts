@@ -152,4 +152,28 @@ describe("report outputs", () => {
     expect(html).toContain("@page { size: A4");
     expect(html).toContain("9 min over");
   });
+
+  it("reports an item skipped during the service as skipped, and forgets a skip that was undone", () => {
+    const service = new Service()
+      .run({ type: "startChoice", mode: "fromTop" }, at(11, 0))
+      .run({ type: "skipUpcoming", index: 2 }, at(11, 2), "phone")
+      .run({ type: "unskipUpcoming", index: 2 }, at(11, 3))
+      .run({ type: "skipUpcoming", index: 3 }, at(11, 4))
+      .run({ type: "skipUpcoming", index: 2 }, at(11, 4, 30));
+    expect(service.record!.items.find((item) => item.id === "talk")?.skipped).toBe(true);
+    service
+      .run({ type: "unskipUpcoming", index: 3 }, at(11, 5))
+      .run({ type: "next" }, at(11, 5, 10))
+      .run({ type: "next" }, at(11, 25)) // past Brief Talk, straight to The Word
+      .run({ type: "stop" }, at(12, 10));
+    const rows = summarise(service.record!).rows;
+    expect(rows.find((row) => row.title === "Brief Talk")?.status).toBe("skipped");
+    expect(rows.find((row) => row.title === "The Word")?.status).not.toBe("skipped");
+    expect(service.record!.items.find((item) => item.id === "word")?.skipped).toBeFalsy();
+    const texts = service.record!.timeline.map((entry) => `${entry.by}: ${entry.text}`);
+    expect(texts).toContain("phone: Skipped Brief Talk");
+    expect(texts).toContain("laptop: Brought back Brief Talk");
+    expect(toWhatsApp(summarise(service.record!))).toMatch(/Brief Talk.*skipped/);
+  });
 });
+

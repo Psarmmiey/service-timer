@@ -97,6 +97,7 @@ export const PHONE_PAGE_HTML = String.raw`<!doctype html>
   .row .tag.now { background:var(--text); color:var(--bg); } .row .tag.over { background:#450a0a; color:#fca5a5; }
   .row .acts { display:grid; grid-template-columns:44px 44px minmax(0,1fr) minmax(0,1fr) 44px; gap:6px; margin-top:8px; }
   .row .acts button { min-height:42px; font-size:14px; padding:0 4px; white-space:nowrap; }
+  .row .top .skip { flex:none; min-height:36px; font-size:13px; padding:0 12px; }
   .row .acts button.confirming { background:var(--text); color:var(--bg); border-color:var(--text); }
   .editor { margin-top:8px; display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
   .editor .row2 { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
@@ -387,10 +388,16 @@ export const PHONE_PAGE_HTML = String.raw`<!doctype html>
       var name = el("div", "name"); name.appendChild(el("b", "", r.title)); name.appendChild(el("small", "", fmtMin(r.minutes)));
       top.appendChild(name);
       if (r.status === "current" && s.live) top.appendChild(el("span", "tag " + (over ? "over" : "now"), over ? "Time up" : s.paused ? "Paused" : "Now"));
+      else if (upcoming && r.skipped) {
+        top.appendChild(el("span", "tag", "Skipped"));
+        top.appendChild(btn("Bring back", function () { command({ type: "unskipUpcoming", index: r.index }, r.title + " is back in"); }, "skip", "Bring back " + r.title));
+      } else if (upcoming) {
+        top.appendChild(btn("Skip", function () { editing = -1; command({ type: "skipUpcoming", index: r.index }, r.title + " skipped"); }, "skip", "Skip " + r.title));
+      }
       else if (r.skipped) top.appendChild(el("span", "tag", "Skipped"));
       else if (r.status === "done") top.appendChild(el("span", "tag", "Done"));
       row.appendChild(top);
-      if (upcoming) {
+      if (upcoming && !r.skipped) {
         var acts = el("div", "acts");
         acts.appendChild(btn("↑", function () { command({ type: "moveUp", index: r.index }); }, "", "Move " + r.title + " up"));
         acts.appendChild(btn("↓", function () { command({ type: "moveDown", index: r.index }); }, "", "Move " + r.title + " down"));

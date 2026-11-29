@@ -33,6 +33,8 @@ export const PHONE_COMMANDS = new Set([
   "insertAfterCurrent",
   "setRunItemMinutes",
   "removeUpcoming",
+  "skipUpcoming",
+  "unskipUpcoming",
   "undoReorder",
 ]);
 
@@ -78,6 +80,8 @@ export function actionLabel(command: Record<string, unknown>): string {
     case "blackout": return command.on ? "Blacked out the stage" : "Brought the stage back";
     case "dismissBanner": return "Dismissed a notice";
     case "startNow": return "Started an item early";
+    case "skipUpcoming": return "Skipped an item";
+    case "unskipUpcoming": return "Brought back a skipped item";
     case "undoReorder": return "Undid a change";
     default: return "Changed the running order";
   }
