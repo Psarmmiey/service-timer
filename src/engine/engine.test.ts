@@ -478,3 +478,75 @@ describe("run-only edits from the running order (phone or laptop)", () => {
     expect(state.runItems?.map((item) => item.id)).not.toContain("offering");
   });
 });
+
+describe("skipping items during a service", () => {
+  // Worship is running (Welcome was skipped by starting from item 2).
+  const live = () => reduce(createIdleState(referencePlan, "2026-11-29"), { type: "startChoice", mode: "fromItem", index: 1 }, at("09:50"), referencePlan);
+  const ids = (state: ReturnType<typeof live>) => derive(state, referencePlan, at("09:55")).scheduleRows.filter((row) => row.skipped).map((row) => row.item.id);
+
+  it("keeps a skipped item in the list, and Next, the stage and the finish time pass over it", () => {
+    const before = derive(live(), referencePlan, at("09:55"));
+    const state = reduce(live(), { type: "skipUpcoming", index: 2 }, at("09:55"), referencePlan);
+    const view = derive(state, referencePlan, at("09:55"));
+    expect(view.scheduleRows.map((row) => row.item.id)).toEqual(referenceItems.map((item) => item.id));
+    expect(ids(state)).toEqual(["welcome", "announcements"]);
+    expect(view.next?.id).toBe("offering");
+    expect(view.projectedFinish).toBe(before.projectedFinish - 5 * MINUTE_MS);
+    expect(view.hasRunChanges).toBe(false); // nothing to save to the plan
+    const moved = reduce(state, { type: "next" }, at("10:10"), referencePlan);
+    expect(derive(moved, referencePlan, at("10:10")).current?.id).toBe("offering");
+    // Once passed, it reads as skipped, not done.
+    const row = derive(moved, referencePlan, at("10:10")).scheduleRows.find((entry) => entry.item.id === "announcements");
+    expect(row).toMatchObject({ status: "done", skipped: true });
+  });
+
+  it("brings a skipped item back", () => {
+    const skipped = reduce(live(), { type: "skipUpcoming", index: 2 }, at("09:55"), referencePlan);
+    const back = reduce(skipped, { type: "unskipUpcoming", index: 2 }, at("09:56"), referencePlan);
+    expect(ids(back)).toEqual(["welcome"]);
+    expect(derive(back, referencePlan, at("09:56")).next?.id).toBe("announcements");
+    // Do next and Start now also bring it back.
+    expect(ids(reduce(skipped, { type: "doNext", index: 2 }, at("09:56"), referencePlan))).toEqual(["welcome"]);
+    const started = reduce(skipped, { type: "startNow", index: 2 }, at("09:56"), referencePlan);
+    expect(derive(started, referencePlan, at("09:56")).current?.id).toBe("announcements");
+    expect(ids(started)).toEqual(["welcome"]);
+  });
+
+  it("only skips upcoming items, never the one running or finished ones", () => {
+    const state = live();
+    expect(reduce(state, { type: "skipUpcoming", index: 1 }, at("09:55"), referencePlan)).toBe(state);
+    expect(reduce(state, { type: "skipUpcoming", index: 0 }, at("09:55"), referencePlan)).toBe(state);
+    expect(reduce(createIdleState(referencePlan, "2026-11-29"), { type: "skipUpcoming", index: 3 }, at("09:55"), referencePlan).skipped).toEqual([]);
+  });
+
+  it("finishes the service when everything after the current item is skipped", () => {
+    let state = reduce(live(), { type: "skipUpcoming", index: 2 }, at("09:55"), referencePlan);
+    for (const index of [3, 4, 5]) state = reduce(state, { type: "skipUpcoming", index }, at("09:55"), referencePlan);
+    expect(derive(state, referencePlan, at("09:55")).next).toBeNull();
+    expect(reduce(state, { type: "next" }, at("10:10"), referencePlan).status).toBe("finished");
+  });
+
+  it("jumps ahead and skips the items in between when asked", () => {
+    const state = reduce(live(), { type: "startNow", index: 4, skipBetween: true }, at("09:55"), referencePlan);
+    const view = derive(state, referencePlan, at("09:55"));
+    expect(view.current?.id).toBe("sermon");
+    expect(state.runItems).toBeUndefined(); // the order is unchanged
+    expect(ids(state)).toEqual(["welcome", "announcements", "offering"]);
+    expect(view.next?.id).toBe("closing");
+  });
+
+  it("goes back to the item that ran, passing over skipped ones", () => {
+    let state = reduce(live(), { type: "skipUpcoming", index: 2 }, at("09:55"), referencePlan);
+    state = reduce(state, { type: "next" }, at("10:10"), referencePlan); // Offering
+    state = reduce(state, { type: "previous" }, at("10:11"), referencePlan);
+    expect(derive(state, referencePlan, at("10:11")).current?.id).toBe("worship");
+    expect(ids(state)).toContain("announcements");
+  });
+
+  it("doesn't move on by itself into nothing when the rest is skipped", () => {
+    const auto = { ...referencePlan, autoAdvanceSeconds: 0 };
+    let state = reduce(createIdleState(auto, "2026-11-29"), { type: "startChoice", mode: "fromItem", index: 4 }, at("10:00"), auto);
+    state = reduce(state, { type: "skipUpcoming", index: 5 }, at("10:01"), auto);
+    expect(reduce(state, { type: "tick" }, at("10:50"), auto).status).toBe("running");
+  });
+});

@@ -144,9 +144,12 @@ function isTimerCommand(value: unknown): value is TimerCommand {
     case "moveUp":
     case "moveDown":
     case "doNext":
-    case "startNow":
     case "removeUpcoming":
+    case "skipUpcoming":
+    case "unskipUpcoming":
       return isInteger(value.index);
+    case "startNow":
+      return isInteger(value.index) && (value.skipBetween === undefined || typeof value.skipBetween === "boolean");
     case "setRunItemMinutes":
       return isInteger(value.index) && isFiniteNumber(value.minutes) && value.minutes >= 0.5 && value.minutes <= 600;
     case "message":

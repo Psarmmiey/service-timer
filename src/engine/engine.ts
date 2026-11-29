@@ -17,8 +17,15 @@ export type Command =
   | { type: "moveUp"; index: number }
   | { type: "moveDown"; index: number }
   | { type: "doNext"; index: number }
-  /** Go straight to an upcoming item: the current item ends now and the items in between stay in the order. */
-  | { type: "startNow"; index: number }
+  /**
+   * Go straight to an upcoming item: the current item ends now. The items in between stay in
+   * the order for later, or are skipped when skipBetween is set.
+   */
+  | { type: "startNow"; index: number; skipBetween?: boolean }
+  /** Skip an upcoming item today: it stays in the list, struck through, and Next passes over it. */
+  | { type: "skipUpcoming"; index: number }
+  /** Bring a skipped upcoming item back into today's order. */
+  | { type: "unskipUpcoming"; index: number }
   | { type: "setRunItemMinutes"; index: number; minutes: number }
   | { type: "removeUpcoming"; index: number }
   | { type: "undoReorder" }
@@ -78,6 +85,17 @@ function locateCurrent(state: RunState, items: Item[]): number {
   }
   return Math.min(state.index, items.length - 1);
 }
+
+/** The next item to run after `from`, passing over skipped ones; -1 when nothing is left. */
+function nextIndex(state: RunState, items: Item[], from: number): number {
+  for (let index = from + 1; index < items.length; index += 1) {
+    if (!state.skipped.includes(items[index]!.id)) return index;
+  }
+  return -1;
+}
+
+const withoutSkip = (state: RunState, id: string): RunState =>
+  state.skipped.includes(id) ? { ...state, skipped: state.skipped.filter((skippedId) => skippedId !== id) } : state;
 
 function clockLabel(ms: number): string {
   const date = new Date(ms);
@@ -150,7 +168,7 @@ export function reduce(state: RunState, command: Command, now: number, plan?: Pl
       const items = itemsFor(state, plan);
       const view = derive(state, plan, now);
       if (view.status === "overrun" && -view.timeLeftMs >= plan.autoAdvanceSeconds * 1000) {
-        if (locateCurrent(state, items) < items.length - 1) return reduce(state, { type: "next" }, now, plan);
+        if (nextIndex(state, items, locateCurrent(state, items)) >= 0) return reduce(state, { type: "next" }, now, plan);
       }
     }
     return state;
@@ -207,20 +225,26 @@ export function reduce(state: RunState, command: Command, now: number, plan?: Pl
   if (command.type === "next") {
     if (!plan || !isLive(state)) return state;
     const items = itemsFor(state, plan);
-    const index = locateCurrent(state, items);
-    if (index >= items.length - 1) {
+    const target = nextIndex(state, items, locateCurrent(state, items));
+    if (target < 0) {
       return { ...state, status: "finished", pausedLeftMs: undefined, banner: undefined, bannerAction: undefined };
     }
-    return startItem(state, plan, index + 1, now, "item");
+    return startItem(state, plan, target, now, "item");
   }
 
   if (command.type === "previous") {
     if (!plan || !(isLive(state) || state.status === "finished")) return state;
     const items = itemsFor(state, plan);
     if (!items.length) return state;
-    const index = state.status === "finished" ? items.length - 1 : Math.max(0, locateCurrent(state, items) - 1);
-    const id = items[index]!.id;
-    return startItem({ ...state, skipped: state.skipped.filter((skippedId) => skippedId !== id) }, plan, index, now, "item");
+    const from = state.status === "finished" ? items.length : locateCurrent(state, items);
+    // Back to the last item that actually ran, passing over ones skipped today. Before the
+    // first item that ran (a late start that caught up with the clock), simply the one above.
+    let index = -1;
+    for (let candidate = from - 1; candidate >= 0; candidate -= 1) {
+      if (state.actualStarts?.[items[candidate]!.id]) { index = candidate; break; }
+    }
+    if (index < 0) index = Math.max(0, from - 1);
+    return startItem(withoutSkip(state, items[index]!.id), plan, index, now, "item");
   }
 
   if (command.type === "adjust") {
@@ -279,6 +303,13 @@ export function reduce(state: RunState, command: Command, now: number, plan?: Pl
     if (command.type === "doNext") {
       fromIndex = command.index;
       toIndex = current + 1;
+      // Doing a skipped item next brings it back.
+      const target = currentItems[fromIndex];
+      if (target && fromIndex > current && state.skipped.includes(target.id)) {
+        const unskipped = withoutSkip(state, target.id);
+        if (fromIndex === toIndex) return { ...unskipped, undoReorder: undefined };
+        state = unskipped;
+      }
     }
     // The current item is locked and finished items stay put (FR-14a).
     if (fromIndex <= current || toIndex <= current || fromIndex === toIndex) return state;
@@ -295,6 +326,13 @@ export function reduce(state: RunState, command: Command, now: number, plan?: Pl
     const before = itemsFor(state, plan);
     const current = locateCurrent(state, before);
     if (command.index <= current || command.index >= before.length) return state;
+    const target = before[command.index]!;
+    if (command.skipBetween) {
+      const between = before.slice(current + 1, command.index).map((item) => item.id).filter((id) => !state.skipped.includes(id));
+      const skipped = [...state.skipped.filter((id) => id !== target.id), ...between];
+      return startItem({ ...state, skipped, undoReorder: undefined }, plan, command.index, now, "item");
+    }
+    state = withoutSkip(state, target.id);
     const items = [...before];
     const [moved] = items.splice(command.index, 1);
     items.splice(current + 1, 0, moved!);
@@ -326,6 +364,15 @@ export function reduce(state: RunState, command: Command, now: number, plan?: Pl
       runRemovedIds: [...(state.runRemovedIds ?? []), target.id],
       undoReorder: { items: before, expiresAt: now + 10_000 },
     };
+  }
+
+  if (command.type === "skipUpcoming" || command.type === "unskipUpcoming") {
+    if (!plan || !isLive(state)) return state;
+    const items = itemsFor(state, plan);
+    const target = items[command.index];
+    if (!target || command.index <= locateCurrent(state, items)) return state;
+    if (command.type === "unskipUpcoming") return withoutSkip(state, target.id);
+    return state.skipped.includes(target.id) ? state : { ...state, skipped: [...state.skipped, target.id] };
   }
 
   if (command.type === "undoReorder") {
@@ -439,7 +486,8 @@ export function derive(
   let status: DerivedView["status"] = state.status;
   let timeLeftMs = 0;
   const current = currentIndex >= 0 ? items[currentIndex] ?? null : null;
-  const next = currentIndex >= 0 && currentIndex + 1 < items.length ? items[currentIndex + 1]! : null;
+  const nextAt = currentIndex >= 0 ? nextIndex(state, items, currentIndex) : -1;
+  const next = nextAt >= 0 ? items[nextAt]! : null;
 
   if (live) {
     if (state.status === "paused") timeLeftMs = state.pausedLeftMs ?? state.itemDurationMs ?? 0;
@@ -454,7 +502,9 @@ export function derive(
 
   // Projected finish follows what is actually happening: time left on the current item
   // (or overrun so far) plus everything still to come.
-  const remainingMs = items.slice(currentIndex + 1).reduce((sum, item) => sum + item.minutes * MINUTE_MS, 0);
+  const remainingMs = items.slice(currentIndex + 1)
+    .filter((item) => !state.skipped.includes(item.id))
+    .reduce((sum, item) => sum + item.minutes * MINUTE_MS, 0);
   const finish = live
     ? now + Math.max(0, timeLeftMs) + remainingMs
     : projectedFinish(effectivePlan, state.runDate, state.shiftMs);

@@ -37,7 +37,12 @@ function syncItems(record: ServiceRecord, state: RunState, plan: Plan, atStart =
   for (const item of record.items) {
     if (!current.some((entry) => entry.id === item.id)) next.push(item.runs.length ? item : { ...item, removedOnTheDay: true });
   }
-  return next.map((item) => (state.skipped.includes(item.id) && !item.runs.length ? { ...item, skipped: true } : item));
+  // Skipped today and never started; bringing an item back clears it.
+  return next.map((item) => {
+    const skipped = state.skipped.includes(item.id) && !item.runs.length;
+    if (skipped === Boolean(item.skipped)) return item;
+    return { ...item, skipped: skipped ? true : undefined };
+  });
 }
 
 function titleOf(state: RunState, plan: Plan, index: number): string {
@@ -52,7 +57,11 @@ function describe(command: Command, before: RunState, after: RunState, plan: Pla
     case "adjust": return command.ms > 0 ? `Added ${minutes(command.ms)} to ${currentTitle}` : `Took ${minutes(command.ms)} off ${currentTitle}`;
     case "restartItem": return `Restarted ${currentTitle}`;
     case "doNext": return `Moved ${titleOf(before, plan, command.index)} to next`;
-    case "startNow": return `Started ${titleOf(before, plan, command.index)} early`;
+    case "startNow": return command.skipBetween
+      ? `Started ${titleOf(before, plan, command.index)} early, skipping the items in between`
+      : `Started ${titleOf(before, plan, command.index)} early`;
+    case "skipUpcoming": return `Skipped ${titleOf(before, plan, command.index)}`;
+    case "unskipUpcoming": return `Brought back ${titleOf(before, plan, command.index)}`;
     case "moveUp":
     case "moveDown":
     case "reorder": return "Changed the running order";
