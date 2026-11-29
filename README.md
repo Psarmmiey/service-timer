@@ -45,6 +45,37 @@ xattr -cr "/Applications/Service Timer.app"
 
 Unsigned Mac builds do not support OTA updates. Reinstall the newer `.dmg` or `.zip` by hand.
 
+## Apps on each computer
+
+One installation offers more than one app: **Timer** and **Stream** (Hallel may join later). Each computer chooses in **Settings > Apps**:
+
+- **Timer** is on and **Stream** is off unless changed, so a timer laptop never shows streaming controls.
+- A computer with the Timer switched off never shows the stage screen, never starts a service by itself, and has no Timer menu or timer settings. Use this on the vMix computer.
+- **Open with** sets what opens at launch: Timer, Stream, or **Ask each time** ("What are you doing today?").
+- With both apps on, switch between them at the top left.
+
+## Stream console (vMix)
+
+The **Stream** app (switch it on in Settings > Apps) is a simpler front for vMix, for volunteers who find vMix confusing. vMix still does the work underneath.
+
+- **Preview, then Take.** Click an input's card to load it into Preview (green), check it, then press **Take** (or **Fade**) to send it live (red).
+- **Live as real video** from vMix's own **vMix Video** webcam (vMix's External output), on every vMix edition including HD. It shows exactly what's going out, graphics on top included. The console switches External on when it needs it, and falls back to still pictures if the webcam isn't there.
+- **Preview as real video** on vMix 4K, Pro or MAX: in vMix, click the cog beside **External**, set **Output 2** to **Preview**, then choose **vMix Video External 2** under **Video** on the Stream screen. On HD, Preview is a still refreshed about once a second.
+- **Input cards** with a picture of each input, grouped into Cameras, Worship and Word, Slides and Videos. Card pictures are stills refreshed every few seconds.
+- **On top of the picture** has its own list (logo, giving details, sermon title, lyrics over camera). Tap to show, tap again to take off. Cameras and full-screen slides can't be put on top from here.
+- **Clear everything on top** and **Back to camera** (clears overlays, lifts fade to black and cuts to the camera) are always in the same place.
+- If a camera or full-screen input ends up on an overlay in vMix (the usual cause of a black or stuck stream), a red bar says so with a **Fix it** button.
+- **Reconnect feed** on NDI inputs selects the NDI source again, for when the EasyWorship feed hangs.
+- **Go live** and **Record**, with a check before starting or stopping the stream.
+
+Setting up, once:
+
+1. In vMix, open **Settings > Web Controller** and tick **Enable** (port 8088).
+2. In Service Timer, switch on **Stream** in **Settings > Apps**, open it and press **Connect** (the address is `http://127.0.0.1:8088` when vMix is on the same laptop).
+3. Press **Arrange inputs**: give each input a plain name, a group (or Hidden), an overlay channel for On top items, and the NDI source name for NDI feeds. Items on the same channel replace each other.
+
+The timer's single-key shortcuts are switched off on the Stream screen, so Space and the arrows can't change the timer by surprise.
+
 ## Service reports
 
 Every service the timer runs is recorded on the laptop: when it started (and how late), when each item really started and finished, time added or taken off, pauses, skipped items, running order changes and messages. Reports say whether something was done on the laptop, a phone or automatically, never who.

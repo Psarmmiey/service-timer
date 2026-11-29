@@ -492,3 +492,17 @@ Downloaded updates only installed on close when the timer was idle, which on a S
 ### Decision: preset messages toggle (28 Nov 2026)
 
 From user feedback. Clicking a preset message (Please wrap up, 5 minutes, 2 minutes, Time for altar call) that is already on the stage takes it off; clicking it again puts it back. Same on the phone. This also clears the automatic wrap-up message, which uses the same words by default.
+
+### Decision: Stream console for vMix (28 Nov 2026)
+
+Context: vMix MAX costs $50 a month and volunteers find it confusing, above all the overlays (cameras sent to an overlay cover the picture and cause black screens). Building our own switcher was rejected (live video is vMix's job); instead the church moves to a vMix HD lifetime licence and Service Timer gets a simpler front: a Stream screen beside the Timer screen on the same laptop.
+
+The console talks to vMix's HTTP API (all editions): it reads state twice a second, reads it again before every button press (fade to black is a toggle), and sends shortcut functions (PreviewInput, Cut, Fade, OverlayInputNIn/Out, OverlayInputAllOff, CutDirect, FadeToBlack, NDISelectSourceByName, Restart, Start/StopStreaming, Start/StopRecording). Input pictures come from SnapshotInput written to a temporary folder (vMix on the same laptop), shrunk to small JPEGs; Preview and Live about once a second, the rest in turn. Inputs are arranged once (name, group, hidden, overlay channel, NDI source) with first guesses from vMix type and title; only "On top" inputs can be overlaid and only pickable inputs can go to Preview. A red bar flags any camera or full-screen input on an overlay. Tests use a mock vMix laid out like the church's 18-input Sunday session.
+
+### Decision: apps per computer (28 Nov 2026)
+
+From Samuel: one installation, and each computer chooses what it uses, so someone on the timer never sees the streamer. Settings > Apps has a switch for Timer (on by default) and Stream (off by default), with Hallel listed as coming later. At least one app stays on, and the Timer can't be switched off mid-service. A computer with the Timer off never shows the stage window, never auto-starts a service, runs no phone control, and hides the Timer menu, plan and report menu items, the walkthrough and the stage, alerts and phone settings. "Open with" chooses Timer, Stream or Ask each time (a "What are you doing today?" screen). With both apps on, a switch at the top left changes between them; the header only shows what belongs to the app on screen.
+
+### Decision: real video in Preview and Live (28 Nov 2026)
+
+vMix's web API sends no video, so the console plays vMix's virtual webcams instead. Live uses "vMix Video" (External 1, always the program output, available in every edition including HD) and is automatic when that webcam exists. Preview uses "vMix Video External 2" when vMix 4K, Pro or MAX has Output 2 set to Preview; it is off (stills) unless chosen, because on HD there is no second output. The console switches vMix's External output on once when it needs it (StartExternal) and offers a Turn on button if someone switches it off, rather than fighting them. No resolution or frame rate is requested, as vMix's webcam only offers its own. Panes playing video skip snapshots, saving vMix work. Without a webcam or with External off, panes show stills as before, labelled "Still"; video panes are labelled "Video".

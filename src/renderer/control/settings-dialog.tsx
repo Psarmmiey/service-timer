@@ -1,6 +1,6 @@
-import { Bell, HelpCircle, Monitor, Moon, Power, RefreshCw, Smartphone, Sun } from "lucide-react";
+import { Bell, HelpCircle, LayoutGrid, Monitor, Moon, Power, RefreshCw, Smartphone, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { AppState, PhoneInfo, Settings } from "../../shared/ipc";
+import type { AppName, AppState, PhoneInfo, Settings } from "../../shared/ipc";
 import { formatClock } from "../shared/format";
 import {
   Button,
@@ -19,7 +19,7 @@ import {
   ToggleGroupItem,
 } from "../shared/ui";
 import { playChime } from "./chime";
-import { send } from "./common";
+import { isLiveView, send } from "./common";
 
 /** Text that saves when you leave the box or press Enter, not on every key. */
 function WordingInput({ value, onCommit }: { value: string; onCommit: (value: string) => void }) {
@@ -43,7 +43,7 @@ function WordingInput({ value, onCommit }: { value: string; onCommit: (value: st
   );
 }
 
-export type Section = "stage" | "alerts" | "phone" | "appearance" | "startup" | "updates" | "help";
+export type Section = "apps" | "stage" | "alerts" | "phone" | "appearance" | "startup" | "updates" | "help";
 
 /** One signed-in phone, with an inline check before disconnecting it. */
 function PhoneRow({ phone, now }: { phone: PhoneInfo; now: number }) {
@@ -78,10 +78,11 @@ function PhoneRow({ phone, now }: { phone: PhoneInfo; now: number }) {
   );
 }
 
-const SECTIONS: { id: Section; label: string; icon: typeof Monitor }[] = [
-  { id: "stage", label: "Stage display", icon: Monitor },
-  { id: "alerts", label: "Time up and alerts", icon: Bell },
-  { id: "phone", label: "Phone control", icon: Smartphone },
+const SECTIONS: { id: Section; label: string; icon: typeof Monitor; timerOnly?: boolean }[] = [
+  { id: "apps", label: "Apps", icon: LayoutGrid },
+  { id: "stage", label: "Stage display", icon: Monitor, timerOnly: true },
+  { id: "alerts", label: "Time up and alerts", icon: Bell, timerOnly: true },
+  { id: "phone", label: "Phone control", icon: Smartphone, timerOnly: true },
   { id: "appearance", label: "Appearance", icon: Sun },
   { id: "startup", label: "Startup and power", icon: Power },
   { id: "updates", label: "Updates", icon: RefreshCw },
@@ -98,6 +99,46 @@ const SHORTCUTS: [string, string][] = [
   ["Esc", "Clear the stage message"],
   ["Ctrl/Cmd + E", "Edit plans"],
 ];
+
+/** Which apps this computer uses, and which opens first. */
+function AppsSection({ state, update }: { state: AppState; update: (patch: Partial<Settings>) => void }) {
+  const apps: Record<AppName, boolean> = { timer: state.settings.apps?.timer !== false, stream: state.settings.apps?.stream === true };
+  const enabled = (["timer", "stream"] as const).filter((app) => apps[app]);
+  const start = state.settings.startApp ?? "timer";
+  const serviceRunning = isLiveView(state);
+  const setApp = (app: AppName, on: boolean) => {
+    const next = { ...apps, [app]: on };
+    const nextEnabled = (["timer", "stream"] as const).filter((name) => next[name]);
+    if (!nextEnabled.length) return;
+    const nextStart = start === "ask" ? (nextEnabled.length > 1 ? "ask" : nextEnabled[0]!) : next[start] ? start : nextEnabled[0]!;
+    update({ apps: next, startApp: nextStart });
+  };
+  return (
+    <>
+      <h2 className="text-base font-semibold">Apps on this computer</h2>
+      <p className="mt-1 text-xs text-zinc-500">One installation, different jobs. Each computer only shows the apps it uses, so someone on the timer never sees the streaming controls.</p>
+      <Row title="Timer" hint={serviceRunning && apps.timer ? "A service is running. You can switch the timer off after it ends." : "The stage countdown, plans, phone control and reports. When off, this computer never shows the stage screen or starts a service by itself."}>
+        <Switch aria-label="Use the Timer on this computer" checked={apps.timer} disabled={(apps.timer && enabled.length === 1) || (apps.timer && serviceRunning)} onCheckedChange={(on) => setApp("timer", on)} />
+      </Row>
+      <Row title="Stream" hint="The simpler front for vMix: preview, take, graphics on top, go live. Leave off on computers that only run the timer.">
+        <Switch aria-label="Use Stream on this computer" checked={apps.stream} disabled={apps.stream && enabled.length === 1} onCheckedChange={(on) => setApp("stream", on)} />
+      </Row>
+      <Row title="Hallel" hint="Worship lyrics and scripture. Coming later as a third app in the same installation.">
+        <span className="text-xs text-zinc-500">Coming later</span>
+      </Row>
+      <Row title="Open with" hint={enabled.length > 1 ? "What this computer shows when Service Timer starts." : "Only one app is switched on, so it always opens that."}>
+        <Select value={enabled.length > 1 ? start : enabled[0]} disabled={enabled.length < 2} onValueChange={(value) => update({ startApp: value as Settings["startApp"] })}>
+          <SelectTrigger className="w-[180px]" aria-label="Open with"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {apps.timer ? <SelectItem value="timer">Timer</SelectItem> : null}
+            {apps.stream ? <SelectItem value="stream">Stream</SelectItem> : null}
+            {enabled.length > 1 ? <SelectItem value="ask">Ask each time</SelectItem> : null}
+          </SelectContent>
+        </Select>
+      </Row>
+    </>
+  );
+}
 
 function Row({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -125,7 +166,8 @@ export function SettingsDialog({
   /** Open on this section, for example from the phones badge in the header. */
   startSection?: Section;
 }) {
-  const [section, setSection] = useState<Section>("stage");
+  const timerUsed = state.settings.apps?.timer !== false;
+  const [section, setSection] = useState<Section>(timerUsed ? "stage" : "apps");
   useEffect(() => {
     if (!open || !startSection) return;
     setSection(startSection);
@@ -145,7 +187,7 @@ export function SettingsDialog({
       <DialogContent className="flex h-[min(560px,calc(100vh-48px))] w-[min(820px,calc(100vw-32px))] gap-0 p-0">
         <nav className="flex w-[200px] shrink-0 flex-col gap-1 border-r border-zinc-200 p-3" aria-label="Settings sections">
           <DialogTitle className="px-2 pb-2 pt-1 text-base">Settings</DialogTitle>
-          {SECTIONS.map(({ id, label, icon: Icon }) => (
+          {SECTIONS.filter((entry) => timerUsed || !entry.timerOnly).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
@@ -161,7 +203,8 @@ export function SettingsDialog({
         </nav>
         <div className="min-w-0 flex-1 overflow-y-auto p-6 pr-12">
           <DialogDescription className="sr-only">Service Timer settings</DialogDescription>
-          {section === "stage" ? (
+          {section === "apps" ? <AppsSection state={state} update={update} /> : null}
+          {section === "stage" && timerUsed ? (
             <>
               <h2 className="text-base font-semibold">Stage display</h2>
               <Row title="Show the timer on" hint={state.display.mode === "single-monitor" ? "No second screen is connected right now." : "Automatic uses the first screen that isn't this laptop."}>
@@ -186,7 +229,7 @@ export function SettingsDialog({
               </Row>
             </>
           ) : null}
-          {section === "alerts" ? (
+          {section === "alerts" && timerUsed ? (
             <>
               <h2 className="text-base font-semibold">Time up and alerts</h2>
               <Row title="At time up" hint="What the stage does when an item runs out of time.">
@@ -248,7 +291,7 @@ export function SettingsDialog({
               </Row>
             </>
           ) : null}
-          {section === "phone" ? (
+          {section === "phone" && timerUsed ? (
             <>
               <h2 className="text-base font-semibold">Phone control</h2>
               <Row title="Let phones control the timer" hint="Phones on the same Wi-Fi can use Next, Pause, ±1 min, messages, blackout and today's running order. They can't change plans or settings.">
