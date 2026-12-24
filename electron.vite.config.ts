@@ -9,6 +9,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve("src/main/index.ts"),
+          "ndi-receiver": resolve("src/main/ndi-receiver.ts"),
         },
       },
     },
@@ -38,6 +39,7 @@ export default defineConfig({
         input: {
           control: resolve("src/renderer/control.html"),
           stage: resolve("src/renderer/stage.html"),
+          monitor: resolve("src/renderer/monitor.html"),
         },
       },
     },

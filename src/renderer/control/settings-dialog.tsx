@@ -1,6 +1,7 @@
-import { Bell, HelpCircle, LayoutGrid, Monitor, Moon, Power, RefreshCw, Smartphone, Sun } from "lucide-react";
+import { Bell, HelpCircle, LayoutGrid, Monitor, Moon, Power, Radio, RefreshCw, Smartphone, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AppName, AppState, PhoneInfo, Settings } from "../../shared/ipc";
+import { tidyVmixUrl, type VmixSettings } from "../../shared/vmix";
 import { formatClock } from "../shared/format";
 import {
   Button,
@@ -43,7 +44,7 @@ function WordingInput({ value, onCommit }: { value: string; onCommit: (value: st
   );
 }
 
-export type Section = "apps" | "stage" | "alerts" | "phone" | "appearance" | "startup" | "updates" | "help";
+export type Section = "apps" | "stream" | "stage" | "alerts" | "phone" | "appearance" | "startup" | "updates" | "help";
 
 /** One signed-in phone, with an inline check before disconnecting it. */
 function PhoneRow({ phone, now }: { phone: PhoneInfo; now: number }) {
@@ -78,8 +79,9 @@ function PhoneRow({ phone, now }: { phone: PhoneInfo; now: number }) {
   );
 }
 
-const SECTIONS: { id: Section; label: string; icon: typeof Monitor; timerOnly?: boolean }[] = [
+const SECTIONS: { id: Section; label: string; icon: typeof Monitor; timerOnly?: boolean; streamOnly?: boolean }[] = [
   { id: "apps", label: "Apps", icon: LayoutGrid },
+  { id: "stream", label: "Stream", icon: Radio, streamOnly: true },
   { id: "stage", label: "Stage display", icon: Monitor, timerOnly: true },
   { id: "alerts", label: "Time up and alerts", icon: Bell, timerOnly: true },
   { id: "phone", label: "Phone control", icon: Smartphone, timerOnly: true },
@@ -102,13 +104,14 @@ const SHORTCUTS: [string, string][] = [
 
 /** Which apps this computer uses, and which opens first. */
 function AppsSection({ state, update }: { state: AppState; update: (patch: Partial<Settings>) => void }) {
-  const apps: Record<AppName, boolean> = { timer: state.settings.apps?.timer !== false, stream: state.settings.apps?.stream === true };
-  const enabled = (["timer", "stream"] as const).filter((app) => apps[app]);
+  const names: AppName[] = ["timer", "stream", "monitor"];
+  const apps: Record<AppName, boolean> = { timer: state.settings.apps?.timer !== false, stream: state.settings.apps?.stream === true, monitor: state.settings.apps?.monitor === true };
+  const enabled = names.filter((app) => apps[app]);
   const start = state.settings.startApp ?? "timer";
   const serviceRunning = isLiveView(state);
   const setApp = (app: AppName, on: boolean) => {
     const next = { ...apps, [app]: on };
-    const nextEnabled = (["timer", "stream"] as const).filter((name) => next[name]);
+    const nextEnabled = names.filter((name) => next[name]);
     if (!nextEnabled.length) return;
     const nextStart = start === "ask" ? (nextEnabled.length > 1 ? "ask" : nextEnabled[0]!) : next[start] ? start : nextEnabled[0]!;
     update({ apps: next, startApp: nextStart });
@@ -123,7 +126,10 @@ function AppsSection({ state, update }: { state: AppState; update: (patch: Parti
       <Row title="Stream" hint="The simpler front for vMix: preview, take, graphics on top, go live. Leave off on computers that only run the timer.">
         <Switch aria-label="Use Stream on this computer" checked={apps.stream} disabled={apps.stream && enabled.length === 1} onCheckedChange={(on) => setApp("stream", on)} />
       </Row>
-      <Row title="Hallel" hint="Worship lyrics and scripture. Coming later as a third app in the same installation.">
+      <Row title="Monitor" hint="Watches the NDI feeds between EasyWorship, vMix and other computers, and warns you when one stops. Works on a Mac or Windows, on any computer on the same network.">
+        <Switch aria-label="Use Monitor on this computer" checked={apps.monitor} disabled={apps.monitor && enabled.length === 1} onCheckedChange={(on) => setApp("monitor", on)} />
+      </Row>
+      <Row title="Hallel" hint="Worship lyrics and scripture. Coming later in the same installation.">
         <span className="text-xs text-zinc-500">Coming later</span>
       </Row>
       <Row title="Open with" hint={enabled.length > 1 ? "What this computer shows when Service Timer starts." : "Only one app is switched on, so it always opens that."}>
@@ -132,10 +138,50 @@ function AppsSection({ state, update }: { state: AppState; update: (patch: Parti
           <SelectContent>
             {apps.timer ? <SelectItem value="timer">Timer</SelectItem> : null}
             {apps.stream ? <SelectItem value="stream">Stream</SelectItem> : null}
+            {apps.monitor ? <SelectItem value="monitor">Monitor</SelectItem> : null}
             {enabled.length > 1 ? <SelectItem value="ask">Ask each time</SelectItem> : null}
           </SelectContent>
         </Select>
       </Row>
+    </>
+  );
+}
+
+/** How the Stream screen reaches vMix, and whether it opens vMix by itself. */
+function StreamSection({ state }: { state: AppState }) {
+  const vmix = { enabled: false, url: state.vmix.url, inputs: {}, ...state.settings.vmix };
+  const { launch } = state.vmix;
+  const [url, setUrl] = useState(state.vmix.url);
+  useEffect(() => setUrl(state.vmix.url), [state.vmix.url]);
+  const address = tidyVmixUrl(url);
+  const save = (patch: Partial<VmixSettings>) => send({ type: "saveSettings", settings: { ...state.settings, vmix: { ...vmix, ...patch } } });
+  const fileName = (path: string) => path.split(/[\\/]/).pop();
+  return (
+    <>
+      <h2 className="text-base font-semibold">Stream</h2>
+      <Row title="vMix address" hint={address ? "Shown in vMix under Settings, Web Controller. On this computer it's http://127.0.0.1:8088." : "That address doesn't look right. It's usually http://127.0.0.1:8088."}>
+        <div className="flex gap-2">
+          <Input className="w-[200px]" aria-label="vMix address" aria-invalid={!address} value={url} onChange={(event) => setUrl(event.target.value)} />
+          <Button disabled={!address || address === state.vmix.url} onClick={() => address && save({ url: address })}>Save</Button>
+        </div>
+      </Row>
+      {launch.possible ? (
+        <>
+          <Row title="Open vMix automatically" hint="When the Stream screen opens and vMix isn't already running. To have everything ready on Sunday, also set Apps, Open with to Stream.">
+            <Switch aria-label="Open vMix automatically" checked={vmix.autoOpen === true} onCheckedChange={(autoOpen) => save({ autoOpen, enabled: autoOpen || vmix.enabled })} />
+          </Row>
+          <Row title="Open it with this preset" hint={vmix.preset ?? "None chosen, so vMix opens the way it normally does. Choose your Sunday Services preset to have every input ready."}>
+            <div className="flex items-center gap-2">
+              {vmix.preset ? <Button variant="ghost" onClick={() => send({ type: "clearVmixPreset" })}>Clear</Button> : null}
+              <Button title={vmix.preset} onClick={() => send({ type: "chooseVmixFile", file: "preset" })}><span className="max-w-[160px] truncate">{vmix.preset ? fileName(vmix.preset) : "Choose…"}</span></Button>
+            </div>
+          </Row>
+          <Row title="Where vMix is" hint={launch.program ?? "Not found in the usual place."}>
+            <Button onClick={() => send({ type: "chooseVmixFile", file: "program" })}>Change…</Button>
+          </Row>
+        </>
+      ) : <p className="mt-3 text-xs text-zinc-500">Service Timer can only open vMix when both are on the same Windows computer.</p>}
+      <p className="mt-4 text-xs text-zinc-500">Where the stream goes (YouTube, Facebook), its key and its quality are set in vMix, with the cog beside Stream. vMix doesn't let other apps change them.</p>
     </>
   );
 }
@@ -167,6 +213,7 @@ export function SettingsDialog({
   startSection?: Section;
 }) {
   const timerUsed = state.settings.apps?.timer !== false;
+  const streamUsed = state.settings.apps?.stream === true;
   const [section, setSection] = useState<Section>(timerUsed ? "stage" : "apps");
   useEffect(() => {
     if (!open || !startSection) return;
@@ -187,7 +234,7 @@ export function SettingsDialog({
       <DialogContent className="flex h-[min(560px,calc(100vh-48px))] w-[min(820px,calc(100vw-32px))] gap-0 p-0">
         <nav className="flex w-[200px] shrink-0 flex-col gap-1 border-r border-zinc-200 p-3" aria-label="Settings sections">
           <DialogTitle className="px-2 pb-2 pt-1 text-base">Settings</DialogTitle>
-          {SECTIONS.filter((entry) => timerUsed || !entry.timerOnly).map(({ id, label, icon: Icon }) => (
+          {SECTIONS.filter((entry) => (timerUsed || !entry.timerOnly) && (streamUsed || !entry.streamOnly)).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
@@ -204,6 +251,7 @@ export function SettingsDialog({
         <div className="min-w-0 flex-1 overflow-y-auto p-6 pr-12">
           <DialogDescription className="sr-only">Service Timer settings</DialogDescription>
           {section === "apps" ? <AppsSection state={state} update={update} /> : null}
+          {section === "stream" && streamUsed ? <StreamSection state={state} /> : null}
           {section === "stage" && timerUsed ? (
             <>
               <h2 className="text-base font-semibold">Stage display</h2>

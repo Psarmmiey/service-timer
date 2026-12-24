@@ -1,4 +1,6 @@
 import { mkdtempSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -71,6 +73,27 @@ describe("vMix connection", () => {
     await until(() => Boolean(vmix.connection().error));
     expect(vmix.connection()).toMatchObject({ connected: false });
     expect(vmix.connection().error).toContain("Web Controller");
+  });
+
+  it("rides out a drop: one missed read is ignored, then the last picture is kept", async () => {
+    mock = await startMockVmix({ preview: 3, active: 1 });
+    const vmix = connect(mock.url);
+    await until(() => vmix.connection().connected);
+    await mock.close();
+    mock = null;
+    await until(() => !vmix.connection().connected);
+    expect(vmix.connection().state?.inputs).toHaveLength(18);
+    vmix.stop();
+    expect(vmix.connection().state).toBeUndefined();
+  });
+
+  it("doesn't mistake a login page for vMix", async () => {
+    const page = createServer((_, response) => response.end("<html>Sign in</html>"));
+    await new Promise<void>((resolve) => page.listen(0, "127.0.0.1", resolve));
+    const vmix = connect(`http://127.0.0.1:${(page.address() as AddressInfo).port}`);
+    await until(() => Boolean(vmix.connection().error));
+    expect(vmix.connection()).toMatchObject({ connected: false, error: expect.stringContaining("password") as string });
+    page.close();
   });
 
   it("skips snapshots of Preview and Live while they play real video", async () => {

@@ -27,18 +27,29 @@ export function inputKey(number: number): string {
   return `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
 }
 
-export type FixtureState = { preview: number; active: number; overlays: (number | null)[]; streaming: boolean; recording: boolean; fadeToBlack: boolean; external?: boolean };
+export type FixtureState = { preview: number; active: number; overlays: (number | null)[]; streaming: boolean; recording: boolean; fadeToBlack: boolean; external?: boolean; masterMuted?: boolean; mutedInputs?: number[]; pausedInputs?: number[]; words?: Record<string, string>; loopInputs?: number[]; track?: number; volumes?: Record<number, number> };
+
+/** The tracks in the church's music list (input 10). */
+export const TRACKS = ["C:\\Music\\05 Day by Day.mp3", "C:\\Music\\Sweet Hour of Prayer.mp3", "C:\\Music\\07 It Is Well with My Soul.mp3"];
+
+/** Input types that carry sound, and so report volume and meters. */
+const WITH_SOUND = new Set(["Capture", "Audio", "NDI", "Video", "VideoList", "Zoom"]);
 
 export function vmixXml(state: FixtureState, inputs = CHURCH_INPUTS): string {
   const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const flag = (value: boolean) => (value ? "True" : "False");
   const items = inputs.map((input, index) => {
     const number = index + 1;
-    return `<input key="${inputKey(number)}" number="${number}" type="${input.type}" title="${escape(input.title)}" shortTitle="${escape(input.title)}" state="Running" position="0" duration="0" loop="False">${escape(input.title)}</input>`;
+    const sound = WITH_SOUND.has(input.type) ? ` muted="${flag(state.mutedInputs?.includes(number) ?? false)}" volume="${((state.volumes?.[number] ?? 100) / 100) ** 4 * 100}" balance="0" solo="False" audiobusses="M" meterF1="0.12" meterF2="0.1"` : "";
+    const length = /^Video/.test(input.type) ? 90_000 : 0;
+    const words = input.type === "GT" ? Object.entries(state.words ?? { "Headline.Text": "Walking in Faith", "Speaker.Text": "Pastor Ade" }).map(([name, value], at) => `<text index="${at}" name="${name}">${escape(value)}</text>`).join("") : "";
+    const list = input.type === "VideoList" ? `<list>${TRACKS.map((track, at) => `<item enabled="true"${at === (state.track ?? 1) - 1 ? ' selected="true"' : ""}>${escape(track)}</item>`).join("")}</list>` : "";
+    return `<input key="${inputKey(number)}" number="${number}" type="${input.type}" title="${escape(input.title)}" shortTitle="${escape(input.title)}" state="${state.pausedInputs?.includes(number) ? "Paused" : "Running"}" position="${length ? 15_000 : 0}" duration="${length}" loop="${flag(state.loopInputs?.includes(number) ?? false)}"${sound}>${escape(input.title)}${words}${list}</input>`;
   }).join("");
   const overlays = [1, 2, 3, 4, 5, 6, 7, 8].map((channel) => {
     const value = state.overlays[channel - 1];
     return value ? `<overlay number="${channel}">${value}</overlay>` : `<overlay number="${channel}"/>`;
   }).join("");
-  const flag = (value: boolean) => (value ? "True" : "False");
-  return `<vmix><version>29.0.0.50</version><edition>HD</edition><inputs>${items}</inputs><overlays>${overlays}</overlays><preview>${state.preview}</preview><active>${state.active}</active><fadeToBlack>${flag(state.fadeToBlack)}</fadeToBlack><transitions><transition number="1" effect="Fade" duration="500"/></transitions><recording>${flag(state.recording)}</recording><external>${flag(state.external ?? false)}</external><streaming>${flag(state.streaming)}</streaming><playList>False</playList><multiCorder>False</multiCorder></vmix>`;
+  // Like vMix 24 and later, streaming and recording carry attributes.
+  return `<vmix><version>29.0.0.50</version><edition>HD</edition><inputs>${items}</inputs><overlays>${overlays}</overlays><preview>${state.preview}</preview><active>${state.active}</active><fadeToBlack>${flag(state.fadeToBlack)}</fadeToBlack><transitions><transition number="1" effect="Fade" duration="500"/></transitions><recording${state.recording ? ' duration="8" filename1="C:\\Videos\\Service.mp4"' : ""}>${flag(state.recording)}</recording><external>${flag(state.external ?? false)}</external><streaming${state.streaming ? ' channel1="True" channel2="False" channel3="False"' : ""}>${flag(state.streaming)}</streaming><playList>False</playList><multiCorder>False</multiCorder><mix number="2"><preview>9</preview><active>9</active></mix><audio><master volume="100" muted="${flag(state.masterMuted ?? false)}" meterF1="0.2" meterF2="0.18" headphonesVolume="100"/></audio></vmix>`;
 }

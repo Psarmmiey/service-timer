@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerSaveBlocker, screen, shell, Tray } from "electron";
 // electron-updater is CommonJS; a named ESM import crashes the main process on launch.
 import electronUpdater from "electron-updater";
-import { readdirSync, unlinkSync } from "node:fs";
+import { existsSync, readdirSync, unlinkSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import QRCode from "qrcode";
@@ -9,10 +9,14 @@ import { applyMessageRules, createIdleState, createWaitingState, derive, isLive,
 import { chooseTodaysPlan, localDateString, planStartMs } from "../engine/schedule";
 import { chooseStagePlacement, type DisplayInfo, type StagePlacement } from "./display-selection";
 import { createJsonStore, type JsonStore } from "./storage";
-import type { AppState, DisplayStatus, MenuAction, Settings, TimerCommand, UpdateStatus, WebControlStatus } from "../shared/ipc";
+import type { AppState, DisplayStatus, MenuAction, Settings, TimerCommand, UpdateStatus, VmixStatus, WebControlStatus } from "../shared/ipc";
 import { menuTemplate } from "./menu";
+import { createNdiMonitor } from "./ndi-monitor";
+import { isMonitorSettings, type MonitorStatus } from "../shared/monitor";
 import { createVmixClient } from "./vmix-client";
-import { arrange, callsFor, strayOverlays, type VmixCommand, type VmixSettings } from "../shared/vmix";
+import { createVmixConsole } from "./vmix-console";
+import { createVmixLauncher, findVmixProgram, isVmixRunning } from "./vmix-launcher";
+import { arrange, DEFAULT_VMIX_URL, strayOverlays, type VmixCommand, type VmixSettings } from "../shared/vmix";
 import { observe, type Cause } from "./service-recorder";
 import { listEntry, summarise, toCsv, toHtml, type ReportListEntry, type ServiceRecord } from "../shared/report";
 import { periodCsv, periodHtml, periodRange, summarisePeriod, type Period } from "../shared/period-report";
@@ -71,6 +75,8 @@ function isVmixSettings(value: unknown): value is VmixSettings {
     && (setup.group === undefined || (typeof setup.group === "string" && GROUPS.has(setup.group)))
     && (setup.channel === undefined || (isInteger(setup.channel) && setup.channel >= 1 && setup.channel <= 4))
     && (setup.ndiSource === undefined || (typeof setup.ndiSource === "string" && setup.ndiSource.length <= 200)))
+    && (value.autoOpen === undefined || typeof value.autoOpen === "boolean")
+    && [value.preset, value.program].every((path) => path === undefined || typeof path === "string")
     && (value.video === undefined || (isRecord(value.video)
       && [value.video.live, value.video.preview].every((choice) => choice === undefined || (typeof choice === "string" && choice.length <= 200))));
 }
@@ -97,8 +103,10 @@ function isSettings(value: unknown): value is Settings {
     && (value.apps === undefined || (isRecord(value.apps)
       && (value.apps.timer === undefined || typeof value.apps.timer === "boolean")
       && (value.apps.stream === undefined || typeof value.apps.stream === "boolean")
-      && (value.apps.timer !== false || value.apps.stream === true)))
-    && (value.startApp === undefined || value.startApp === "timer" || value.startApp === "stream" || value.startApp === "ask")
+      && (value.apps.monitor === undefined || typeof value.apps.monitor === "boolean")
+      && (value.apps.timer !== false || value.apps.stream === true || value.apps.monitor === true)))
+    && (value.monitor === undefined || isMonitorSettings(value.monitor))
+    && (value.startApp === undefined || value.startApp === "timer" || value.startApp === "stream" || value.startApp === "monitor" || value.startApp === "ask")
     && (value.dangerAtSeconds === undefined || (isInteger(value.dangerAtSeconds) && value.dangerAtSeconds >= 0 && value.dangerAtSeconds <= 600))
     && (value.chime === undefined || value.chime === "off" || value.chime === "time-up" || value.chime === "warning-and-time-up")
     && (value.overtimeSign === undefined || value.overtimeSign === "plus" || value.overtimeSign === "minus")
@@ -181,16 +189,45 @@ function isTimerCommand(value: unknown): value is TimerCommand {
     case "setMessageFlash":
       return typeof value.flash === "boolean";
     case "skipAutoStartToday":
+    case "clearVmixPreset":
+    case "dismissStreamAlert":
+    case "dismissStoppedFeeds":
+    case "closeFeed":
+    case "openNdiSite":
+    case "vmixClearOnTop":
+    case "vmixFixStrays":
+    case "vmixLiftBlack":
+    case "vmixBackToCamera":
+      return true;
+    case "openVmix":
+      return typeof value.auto === "boolean";
+    case "chooseVmixFile":
+      return value.file === "preset" || value.file === "program";
+    case "vmixRestart":
     case "vmixPreview":
-    case "vmixReconnect":
       return typeof value.key === "string";
+    case "vmixReconnect":
+      return typeof value.key === "string" && (value.source === undefined || (typeof value.source === "string" && value.source.length <= 300));
+    case "showFeed":
+      return isInteger(value.displayId) && (value.source === undefined || typeof value.source === "string");
     case "vmixOnTop":
       return typeof value.key === "string" && typeof value.on === "boolean";
     case "vmixTake":
       return value.transition === "Cut" || value.transition === "Fade";
-    case "vmixClearOnTop":
-    case "vmixBackToCamera":
-      return true;
+    case "vmixStep":
+      return typeof value.key === "string" && typeof value.forward === "boolean";
+    case "vmixTrack":
+      return typeof value.key === "string" && isInteger(value.index) && value.index >= 0;
+    case "vmixVolume":
+      return typeof value.key === "string" && isFiniteNumber(value.volume) && value.volume >= 0 && value.volume <= 100;
+    case "vmixLoop":
+    case "vmixPlay":
+      return typeof value.key === "string" && typeof value.on === "boolean";
+    case "vmixSound":
+      return (value.key === undefined || typeof value.key === "string") && typeof value.on === "boolean";
+    case "vmixWords":
+      return typeof value.key === "string" && Array.isArray(value.texts)
+        && value.texts.every((text) => isRecord(text) && typeof text.name === "string" && typeof text.value === "string" && text.value.length <= 500);
     case "vmixStreaming":
     case "vmixRecording":
     case "vmixExternal":
@@ -222,6 +259,8 @@ function isTimerCommand(value: unknown): value is TimerCommand {
 
 let controlWindow: BrowserWindow | null = null;
 let stageWindow: BrowserWindow | null = null;
+let monitorWindow: BrowserWindow | null = null;
+let monitorShowing: MonitorStatus["showing"];
 let placement: StagePlacement | null = null;
 let state: RunState;
 let currentPlan: Plan = defaultPlan;
@@ -323,6 +362,7 @@ function toAppState(now: number): AppState {
     reports: reportList,
     lastEndedReportId,
     vmix: vmixStatus(),
+    monitor: { ...ndiMonitor.status(), showing: monitorShowing },
     web: { ...webStatus, pin: settings.phoneControl ? settings.phonePin : undefined, phones: webStatus.running ? webControl.phones() : [] },
   };
 }
@@ -416,43 +456,179 @@ async function syncWebControl(): Promise<void> {
 /** Apply a timer command from the control window or a phone. */
 // ---------- Stream console (vMix) ----------
 
-const DEFAULT_VMIX: VmixSettings = { enabled: false, url: "http://127.0.0.1:8088", inputs: {} };
+const DEFAULT_VMIX: VmixSettings = { enabled: false, url: DEFAULT_VMIX_URL, inputs: {} };
 
 /** Which panes in the control window are playing real video from vMix right now. */
 let vmixVideoPlaying = { live: false, preview: false };
 
-/** Apps this computer uses. The timer is on unless switched off; Stream is off unless switched on. */
+/** Apps this computer uses. The timer is on unless switched off; the others are off unless switched on. */
 const timerOn = () => settings.apps?.timer !== false;
 const streamOn = () => settings.apps?.stream === true;
+const monitorOn = () => settings.apps?.monitor === true;
 const vmixSettings = () => settings.vmix ?? DEFAULT_VMIX;
+
+/** Is vMix on this computer? Its own network address counts, as well as 127.0.0.1. */
+function vmixIsHere(): boolean {
+  try {
+    const host = new URL(vmixSettings().url).hostname;
+    return ["127.0.0.1", "localhost", "[::1]"].includes(host) || lanAddresses().includes(host);
+  } catch {
+    return false;
+  }
+}
+
+// Tests can pretend vMix can be opened here; the test then starts its own mock.
+const pretendLaunch = process.env.NODE_ENV === "test" && process.env.SERVICE_TIMER_E2E_FAKE_VMIX_LAUNCH === "1";
+const canLaunchVmix = process.platform === "win32" || pretendLaunch;
+const usualVmixProgram = process.platform === "win32" ? findVmixProgram() : pretendLaunch ? "C:\\Program Files (x86)\\vMix\\vMix64.exe" : undefined;
 
 const vmixClient = createVmixClient({
   getUrl: () => vmixSettings().url,
   getInputs: (vmixState) => arrange(vmixState, vmixSettings().inputs),
-  onChange: () => broadcastState(),
+  onChange: () => {
+    vmixConsole.watch();
+    // vMix opens over everything; once it's ready, bring the console back in front.
+    if (vmixClient.connection().connected && vmixLauncher.arrived()) focusControlWindow();
+    broadcastState();
+  },
+  canSnapshot: () => streamOn() && vmixIsHere(),
   // Panes playing real video don't need snapshots, which saves vMix the work.
   videoPlaying: () => vmixVideoPlaying,
   snapshotDir: join(app.getPath("temp"), `service-timer-vmix-${process.pid}`),
-  makeThumb: async (path) => {
+  makeThumb: async (path, width) => {
     const image = nativeImage.createFromPath(path);
     if (image.isEmpty()) return null;
-    const small = image.getSize().width > 384 ? image.resize({ width: 384, quality: "good" }) : image;
+    const small = image.getSize().width > width ? image.resize({ width, quality: "good" }) : image;
     return `data:image/jpeg;base64,${small.toJPEG(70).toString("base64")}`;
   },
 });
 
+const vmixConsole = createVmixConsole({
+  client: vmixClient,
+  arrange: (vmixState) => arrange(vmixState, vmixSettings().inputs),
+  onChange: () => broadcastState(),
+});
+
+const vmixLauncher = createVmixLauncher({
+  getFiles: vmixSettings,
+  isConnected: () => vmixClient.refresh(true),
+  isRunning: pretendLaunch ? async () => false : isVmixRunning,
+  findProgram: () => usualVmixProgram,
+  fileExists: existsSync,
+  openPath: pretendLaunch ? async () => "" : (path) => shell.openPath(path),
+  onChange: () => broadcastState(),
+});
+
+function openVmix(auto: boolean): void {
+  const config = vmixSettings();
+  if (!canLaunchVmix || !streamOn() || !config.enabled || !vmixIsHere() || (auto && !config.autoOpen)) return;
+  void vmixLauncher.open(auto);
+}
+
+async function chooseVmixFile(file: "preset" | "program"): Promise<void> {
+  if (!controlWindow) return;
+  const { canceled, filePaths } = await dialog.showOpenDialog(controlWindow, {
+    title: file === "preset" ? "Choose the vMix preset to open" : "Find vMix on this computer",
+    properties: ["openFile"],
+    filters: file === "preset" ? [{ name: "vMix presets", extensions: ["vmix"] }] : [{ name: "vMix", extensions: ["exe"] }],
+  });
+  const path = filePaths[0];
+  if (canceled || !path) return;
+  if (file === "program" && !/^vmix(64)?\.exe$/i.test(basename(path))) {
+    dialog.showErrorBox("That isn't vMix", "Choose vMix64.exe, usually in Program Files (x86), vMix.");
+    return;
+  }
+  saveVmixFile({ [file]: path });
+}
+
+function saveVmixFile(patch: Pick<VmixSettings, "preset" | "program">): void {
+  settings = { ...settings, vmix: { ...vmixSettings(), ...patch } };
+  store?.write("settings.json", settings);
+  broadcastState();
+}
+
 /** Connect to vMix when the console is switched on (and reconnect if its address changes). */
 function syncVmix(previousUrl?: string): void {
   const config = vmixSettings();
-  if (!config.enabled || !streamOn()) {
-    vmixClient.stop();
+  if (!config.enabled || !(streamOn() || monitorOn())) {
+    stopVmix();
     return;
   }
-  if (previousUrl !== undefined && previousUrl !== config.url) vmixClient.stop();
+  if (previousUrl !== undefined && previousUrl !== config.url) stopVmix();
   vmixClient.start();
 }
 
-function vmixStatus() {
+function stopVmix(): void {
+  vmixClient.stop();
+  vmixConsole.stop();
+  vmixLauncher.stop();
+}
+
+// ---------- NDI Monitor ----------
+
+const ndiMonitor = createNdiMonitor({
+  receiverPath: join(__dirname, "ndi-receiver.js"),
+  getFeeds: () => settings.monitor?.feeds ?? [],
+  getExtraIPs: () => {
+    const { enabled, url } = vmixSettings();
+    const vmixComputer = enabled && !vmixIsHere() ? new URL(url).hostname : "";
+    return [vmixComputer, process.env.SERVICE_TIMER_E2E_NDI_IPS ?? ""].filter(Boolean).join(",");
+  },
+  onChange: () => broadcastState(),
+});
+
+function syncMonitor(): void {
+  if (!monitorOn()) {
+    ndiMonitor.stop();
+    closeFeed();
+    return;
+  }
+  ndiMonitor.start();
+  ndiMonitor.sync();
+}
+
+/** Fill a display with one feed, or with all of them. Esc closes it. */
+function showFeed(source: string | undefined, displayId: number): void {
+  const display = getDisplaySnapshot().find((candidate) => candidate.id === displayId);
+  if (!display || !monitorOn()) return;
+  // The stage timer always wins its own screen.
+  if (timerOn() && placement?.mode === "stage-window" && placement.activeDisplayId === displayId) return;
+  closeFeed();
+  monitorShowing = { source, displayId };
+  const window = new BrowserWindow({
+    ...display.bounds,
+    show: false,
+    frame: false,
+    backgroundColor: "#000000",
+    title: "Service Monitor",
+    webPreferences: { preload: join(__dirname, "../preload/index.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  monitorWindow = window;
+  window.removeMenu();
+  window.once("ready-to-show", () => {
+    if (process.platform === "darwin") window.setSimpleFullScreen(true);
+    else if (process.env.NODE_ENV !== "test") window.setFullScreen(true);
+    window.show();
+  });
+  window.webContents.on("did-finish-load", () => broadcastState());
+  window.on("closed", () => {
+    if (monitorWindow !== window) return;
+    monitorWindow = null;
+    monitorShowing = undefined;
+    broadcastState();
+  });
+  if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(`${process.env.ELECTRON_RENDERER_URL}/monitor.html`);
+  else void window.loadFile(join(__dirname, "../renderer/monitor.html"));
+}
+
+function closeFeed(): void {
+  const window = monitorWindow;
+  monitorWindow = null;
+  monitorShowing = undefined;
+  if (window && !window.isDestroyed()) window.destroy();
+}
+
+function vmixStatus(): VmixStatus {
   const config = vmixSettings();
   const connection = vmixClient.connection();
   const inputs = connection.state ? arrange(connection.state, config.inputs) : [];
@@ -465,25 +641,20 @@ function vmixStatus() {
     inputs,
     strays: connection.state ? strayOverlays(connection.state, inputs) : [],
     thumbs: vmixClient.thumbVersions(),
+    pictures: vmixIsHere(),
+    problem: vmixConsole.problem(),
+    streamAlert: vmixConsole.streamAlert(),
+    launch: {
+      possible: canLaunchVmix && vmixIsHere(),
+      opening: vmixLauncher.opening(),
+      problem: vmixLauncher.problem(),
+      program: config.program ?? usualVmixProgram,
+    },
   };
 }
 
 function isVmixCommand(command: TimerCommand): command is VmixCommand {
   return command.type.startsWith("vmix");
-}
-
-/**
- * Read vMix's state fresh before acting: some vMix functions (fade to black) are toggles, and
- * a picture up to half a second old could switch them the wrong way.
- */
-function runVmixCommand(command: VmixCommand): void {
-  void (async () => {
-    await vmixClient.refresh(true);
-    const connection = vmixClient.connection();
-    if (!connection.state) return;
-    const calls = callsFor(command, connection.state, arrange(connection.state, vmixSettings().inputs));
-    await vmixClient.send(calls);
-  })().catch((error: unknown) => console.error("vMix command failed", error));
 }
 
 // ---------- Service reports ----------
@@ -631,9 +802,9 @@ let menuKey = "";
 
 /** About box: the Mac has its own panel; Windows gets a simple dialog with the logo. */
 function showAbout(): void {
-  const detail = `Version ${app.getVersion()}\nA stage countdown timer for church services.\nRCCG City of God For All Nations, Stirling.`;
+  const detail = `Version ${app.getVersion()}\nA stage countdown timer for church services.\nRCCG City of God For All Nations, Stirling.\n\nNDI® is a registered trademark of Vizrt NDI AB. https://ndi.video`;
   if (process.platform === "darwin") {
-    app.setAboutPanelOptions({ applicationName: "Service Timer", applicationVersion: app.getVersion(), copyright: "RCCG City of God For All Nations, Stirling" });
+    app.setAboutPanelOptions({ applicationName: "Service Timer", applicationVersion: app.getVersion(), copyright: "RCCG City of God For All Nations, Stirling\nNDI® is a registered trademark of Vizrt NDI AB. ndi.video" });
     app.showAboutPanel();
     return;
   }
@@ -695,6 +866,7 @@ function broadcastState(now = Date.now()): void {
   const payload = toAppState(now);
   sendTo(controlWindow, payload);
   sendTo(stageWindow, payload);
+  sendTo(monitorWindow, payload);
   // Phones get two updates a second, plus one straight after any change.
   if (now - lastWebBroadcast >= 450) {
     lastWebBroadcast = now;
@@ -799,7 +971,10 @@ function applyStageWindowMode(targetWindow: BrowserWindow): void {
 }
 
 function updatePlacement(): void {
-  placement = chooseStagePlacement(getDisplaySnapshot(), settings.stageDisplayId ?? placement?.preferredDisplayId);
+  const displays = getDisplaySnapshot();
+  placement = chooseStagePlacement(displays, settings.stageDisplayId ?? placement?.preferredDisplayId);
+  const onStage = timerOn() && placement.mode === "stage-window" && placement.activeDisplayId === monitorShowing?.displayId;
+  if (monitorShowing && (onStage || !displays.some((display) => display.id === monitorShowing?.displayId))) closeFeed();
   if (!stageWindow) return;
   applyStageWindowMode(stageWindow);
   broadcastState();
@@ -838,6 +1013,7 @@ function createControlWindow(): BrowserWindow {
 
   window.on("closed", () => {
     controlWindow = null;
+    closeFeed();
     // Closing the control window always closes the stage window too (EXE-9).
     if (process.env.NODE_ENV !== "test") app.quit();
   });
@@ -1034,6 +1210,7 @@ function afterRunChange(before: RunState, now: number, cause: Cause): void {
 
 function registerIpc(): void {
   ipcMain.on("command", (_, payload: unknown) => handleCommand(payload));
+  ipcMain.on("monitor:pictures", (event) => ndiMonitor.connect(event.sender));
   ipcMain.on("vmix:video", (_, live: unknown, preview: unknown) => {
     vmixVideoPlaying = { live: live === true, preview: preview === true };
   });
@@ -1049,7 +1226,7 @@ function handleCommand(payload: unknown): void {
   if (!isTimerCommand(payload)) return;
   // The Stream console talks to vMix, not to the timer.
   if (isVmixCommand(payload)) {
-    runVmixCommand(payload);
+    void vmixConsole.run(payload);
     return;
   }
 
@@ -1058,6 +1235,22 @@ function handleCommand(payload: unknown): void {
     const previous = state;
     if (payload.type === "identifyDisplays") {
       identifyDisplays();
+    } else if (payload.type === "openVmix") {
+      openVmix(payload.auto);
+    } else if (payload.type === "chooseVmixFile") {
+      void chooseVmixFile(payload.file).catch((error: unknown) => console.error("Choosing a vMix file failed", error));
+    } else if (payload.type === "clearVmixPreset") {
+      saveVmixFile({ preset: undefined });
+    } else if (payload.type === "dismissStreamAlert") {
+      vmixConsole.dismissStreamAlert();
+    } else if (payload.type === "dismissStoppedFeeds") {
+      ndiMonitor.dismiss();
+    } else if (payload.type === "showFeed") {
+      showFeed(payload.source, payload.displayId);
+    } else if (payload.type === "closeFeed") {
+      closeFeed();
+    } else if (payload.type === "openNdiSite") {
+      void shell.openExternal("https://ndi.video/");
     } else if (payload.type === "savePlans") {
       if (!payload.plans.length) return;
       plans = payload.plans;
@@ -1084,9 +1277,15 @@ function handleCommand(payload: unknown): void {
       const phoneWasOn = Boolean(settings.phoneControl) && timerOn();
       const timerWasOn = timerOn();
       const vmixUrlBefore = vmixSettings().url;
-      // The PIN is managed here, not by the control window.
-      settings = { ...payload.settings, phonePin: settings.phonePin };
+      // The PIN and the files that open vMix are managed here, not by the control window.
+      const { preset, program } = vmixSettings();
+      settings = {
+        ...payload.settings,
+        phonePin: settings.phonePin,
+        vmix: payload.settings.vmix && { ...payload.settings.vmix, preset, program },
+      };
       syncVmix(vmixUrlBefore);
+      syncMonitor();
       app.setLoginItemSettings({ openAtLogin: settings.openAtLogin });
       store?.write("settings.json", settings);
       updatePlacement();
@@ -1230,6 +1429,7 @@ if (!singleInstanceLock) {
     startTickLoop();
     void syncWebControl();
     syncVmix();
+    syncMonitor();
     updatePowerBlocker();
     setupUpdater();
     persistenceTimer = setInterval(persistRunState, 5_000);
@@ -1249,7 +1449,8 @@ app.on("window-all-closed", () => {
   if (hotPlugTimer) clearTimeout(hotPlugTimer);
   if (updateCheckTimer) clearInterval(updateCheckTimer);
   if (updateRetryTimer) clearTimeout(updateRetryTimer);
-  vmixClient.stop();
+  stopVmix();
+  ndiMonitor.stop();
   if (persistenceTimer) clearInterval(persistenceTimer);
   persistRunState();
   if (powerBlockerId !== null) {

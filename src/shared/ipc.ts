@@ -1,7 +1,11 @@
 import type { ReportListEntry, ServiceRecord } from "./report";
 import type { ArrangedInput, VmixCommand, VmixSettings, VmixState } from "./vmix";
+import type { MonitorSettings, MonitorStatus } from "./monitor";
 import type { Period } from "./period-report";
 import type { Command, DerivedView, Plan } from "../engine";
+
+/** The stream ended without anyone pressing Stop here, or Go live didn't take. */
+export type StreamAlert = "stopped" | "notStarted";
 
 /** The Stream console's view of vMix, sent to the control window. */
 export type VmixStatus = {
@@ -16,18 +20,27 @@ export type VmixStatus = {
   strays: ArrangedInput[];
   /** key → when its picture last changed. */
   thumbs: Record<string, number>;
+  /** False when vMix is on another computer, where its snapshots can't be read. */
+  pictures: boolean;
+  /** Something a press couldn't do; at changes each time, so it is shown once. */
+  problem?: { text: string; at: number };
+  streamAlert?: StreamAlert;
+  /** Can this computer open vMix by itself? Where: the program found or chosen. */
+  launch: { possible: boolean; opening: boolean; problem?: string; program?: string };
 };
 
 /** The apps one installation can offer. Each computer chooses which it uses. */
-export type AppName = "timer" | "stream";
+export type AppName = "timer" | "stream" | "monitor";
 
 export type Settings = {
-  /** Which apps this computer uses. Timer on and Stream off unless changed. */
-  apps?: { timer?: boolean; stream?: boolean };
+  /** Which apps this computer uses. Only the Timer is on unless changed. */
+  apps?: Partial<Record<AppName, boolean>>;
   /** What opens at launch: one app, or a choice each time. */
   startApp?: AppName | "ask";
   /** The Stream console (vMix control). Off until set up. */
   vmix?: VmixSettings;
+  /** The NDI Monitor. Missing until someone has chosen feeds. */
+  monitor?: MonitorSettings;
   stageDisplayId?: number;
   timeUpStyle: "whole-screen" | "digits";
   pulse: boolean;
@@ -105,6 +118,16 @@ export type TimerCommand =
   | { type: "skipAutoStartToday" }
   | { type: "newPhonePin" }
   | VmixCommand
+  | { type: "openVmix"; auto: boolean }
+  /** The file picker runs in the main process; paths never come from the window. */
+  | { type: "chooseVmixFile"; file: "preset" | "program" }
+  | { type: "clearVmixPreset" }
+  | { type: "dismissStreamAlert" }
+  | { type: "dismissStoppedFeeds" }
+  /** Full screen on one display: one feed, or all of them when there is no source. */
+  | { type: "showFeed"; source?: string; displayId: number }
+  | { type: "closeFeed" }
+  | { type: "openNdiSite" }
   | { type: "exportReport"; id: string; format: "csv" | "pdf" | "print" }
   | { type: "deleteReport"; id: string }
   | { type: "exportPeriod"; period: Period; planName?: string; format: "csv" | "pdf" | "print" }
@@ -142,6 +165,7 @@ export type AppState = {
   /** Past services, newest first. */
   reports: ReportListEntry[];
   vmix: VmixStatus;
+  monitor: MonitorStatus;
   /** The last service that ended (not a short test), to offer its report. */
   lastEndedReportId?: string;
 };
@@ -173,6 +197,8 @@ export type Api = {
   getReport: (id: string) => Promise<ServiceRecord | null>;
   /** A small picture of a vMix input, as a data URL. */
   getVmixThumb: (key: string) => Promise<string | null>;
+  /** Ask for a line to the NDI receiver. It arrives as a window message holding a port. */
+  openPictures: () => void;
   /** Tell the main process which panes are playing real video, so it skips their snapshots. */
   setVmixVideo: (live: boolean, preview: boolean) => void;
   /** Every record whose service date is between from and to (YYYY-MM-DD, inclusive). */

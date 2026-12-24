@@ -7,7 +7,18 @@ directories:
 files:
   - out/**
   - package.json
+  # npm puts this on Apple silicon Macs too, where it is 30 MB that never runs.
+  - "!node_modules/@grandi/darwin-x64/**"
+# The NDI library can only be loaded from a real file.
+asarUnpack:
+  - node_modules/@grandi/**
 extraResources:
+  # NDI's licence has to travel with its library, and packaging leaves licence files out by default.
+  - from: node_modules/@grandi
+    to: ndi-licence
+    filter:
+      - "**/LICENSE*"
+      - "**/libndi_licenses.txt"
   # Tray icons: .ico for Windows, black "Template" images the Mac tints for light and dark menu bars.
   - from: resources/tray.ico
     to: tray.ico
@@ -49,6 +60,9 @@ mac:
   hardenedRuntime: false
   extendInfo:
     NSCameraUsageDescription: Service Timer shows the vMix Video webcam in the Stream console.
+    NSLocalNetworkUsageDescription: Service Timer finds and shows the NDI feeds on your network, and lets phones control the timer.
+    NSBonjourServices:
+      - _ndi._tcp
   target:
     - target: dmg
       arch:

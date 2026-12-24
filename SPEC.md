@@ -510,3 +510,29 @@ vMix's web API sends no video, so the console plays vMix's virtual webcams inste
 ### Decision: skipping items during a service (29 Nov 2026)
 
 From Samuel: some items get skipped on the day. Each upcoming item has **Skip** (laptop and phone). A skipped item stays in the schedule, struck through and labelled Skipped, with **Bring back** while it is still ahead. Next, automatic advance, the stage's "Next" line and the phone pass over skipped items, and their minutes come off the projected finish; planned start times are unchanged. Skipping never changes the saved plan and never offers "Save to plan". Do next and Start now on a skipped item bring it back. Previous returns to the last item that actually ran, passing over skipped ones. Start now, when items lie in between, asks "do them later" (the earlier behaviour) or "skip them" (they are marked skipped and the order stays as it is). If everything after the current item is skipped, Next finishes the service and automatic advance waits. Reports list skipped items as skipped, with "Skipped X" and "Brought back X" in the timeline; a skip that was undone leaves no mark. "Remove from today" on the phone still exists for items that are not happening at all. On the laptop, Do next and Skip are always shown; Move up, Move down and Start now appear when pointing at or focusing the row, so item names have room.
+
+### Decision: finishing the Stream console (24 Dec 2026)
+
+From using it with the church's vMix 29. Preview and Live were capped at 860 px wide while half the window was empty; they now grow with the window, up to about half its height so the input cards stay in view. Their stills are taken larger to match.
+
+New controls: previous and next slide (PowerPoint, Photos), play, pause, restart, repeat, tracks and volume for videos and lists, on the cards as well as under the panes because music plays while a camera is live; the sound going out, with each input's sound; and the words in titles (SetText). vMix reports volume as amplitude, so it is converted to vMix's slider scale (fourth root) to match what vMix shows.
+
+Reading vMix: running versions put attributes on the streaming and recording elements, which the first parser missed, so On air and Recording never showed. Extra mixes are ignored, and overlay channels 5 to 8 are checked for stray inputs. Fix it takes off only the strays.
+
+When things go wrong: one missed read is ignored; after two the console stays on screen, dimmed and locked, with the last picture. Presses run in order, a double click on Take counts once, a press held up for four seconds is dropped, and any press that does nothing says why. The console warns when the stream stops without Stop being pressed here, or hasn't started 12 seconds after Go live.
+
+Opening vMix: Settings, Stream can open vMix with the Stream screen, once each time the app runs, by opening the chosen .vmix preset (or vMix itself). It never opens a second copy, and the console comes back to the front once vMix answers. Stream destinations, keys and quality stay in vMix, whose API has no way to set them. Pictures and opening need vMix on the same computer.
+
+### Decision: the NDI Monitor (24 Dec 2026)
+
+From Samuel: a third app that watches the NDI feeds both ways between EasyWorship and vMix, mostly used from a Mac. Mock-up: `design/10-ndi-monitor.html`. Off by default in Settings > Apps, and usable with the Timer and Stream switched off.
+
+A feed has **stopped** when frames stop arriving: after 3 seconds if its sender has gone, or 10 if it is still connected but sending nothing. An unchanged picture is never a stop, because lyrics sit still; after a minute it is only noted. A feed that hasn't sent anything since the app opened is "Not sending yet", without a warning, so opening the app before EasyWorship is quiet. Waking from sleep and the receiver restarting get 10 seconds' grace. Dismissing a warning lasts until that feed comes back. When several stop together one bar names them all, and points at the computer they share.
+
+The Timer shows nothing about stopped feeds: no bar, no dot on the Monitor tab and no chime, because whoever runs the timer doesn't need it (from Samuel). Warnings stay on Monitor, its full-screen window and, unless switched off, Stream.
+
+NDI runs in its own process (`ndi-receiver`), so a crash in the NDI library can't stop the timer; it is started again by itself. Pictures go from that process straight to the window over a message port, at most one waiting per picture, so a slow window drops pictures rather than falling behind. Tiles use NDI's low-bandwidth stream; full quality is received only while a feed is shown large. Up to 30 feeds can be watched.
+
+Reconnect uses the Stream console's connection to vMix, which also runs for Monitor alone. The vMix input is found from its NDI name or chosen by hand. The computer vMix is on is also asked directly for its feeds, for networks that block discovery. NDI traffic is local, like phone control and vMix, and is an allowed exception to "no network at runtime". Full screen never covers the stage timer's screen.
+
+The NDI library comes from the `grandi` package's ready-built files for Windows and Mac. Its licence asks for the trademark notice and a link to ndi.video where NDI is used, its terms shown to people using the app, its licence included with the installers, and the library kept up to date.
