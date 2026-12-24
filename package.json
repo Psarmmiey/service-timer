@@ -56,6 +56,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "electron-updater": "^6.8.11",
+    "grandi": "^2.0.2",
     "lucide-react": "^1.81.0",
     "qrcode": "^1.5.4",
     "sonner": "^2.0.8",

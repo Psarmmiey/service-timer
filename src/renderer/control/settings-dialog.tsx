@@ -104,13 +104,14 @@ const SHORTCUTS: [string, string][] = [
 
 /** Which apps this computer uses, and which opens first. */
 function AppsSection({ state, update }: { state: AppState; update: (patch: Partial<Settings>) => void }) {
-  const apps: Record<AppName, boolean> = { timer: state.settings.apps?.timer !== false, stream: state.settings.apps?.stream === true };
-  const enabled = (["timer", "stream"] as const).filter((app) => apps[app]);
+  const names: AppName[] = ["timer", "stream", "monitor"];
+  const apps: Record<AppName, boolean> = { timer: state.settings.apps?.timer !== false, stream: state.settings.apps?.stream === true, monitor: state.settings.apps?.monitor === true };
+  const enabled = names.filter((app) => apps[app]);
   const start = state.settings.startApp ?? "timer";
   const serviceRunning = isLiveView(state);
   const setApp = (app: AppName, on: boolean) => {
     const next = { ...apps, [app]: on };
-    const nextEnabled = (["timer", "stream"] as const).filter((name) => next[name]);
+    const nextEnabled = names.filter((name) => next[name]);
     if (!nextEnabled.length) return;
     const nextStart = start === "ask" ? (nextEnabled.length > 1 ? "ask" : nextEnabled[0]!) : next[start] ? start : nextEnabled[0]!;
     update({ apps: next, startApp: nextStart });
@@ -125,7 +126,10 @@ function AppsSection({ state, update }: { state: AppState; update: (patch: Parti
       <Row title="Stream" hint="The simpler front for vMix: preview, take, graphics on top, go live. Leave off on computers that only run the timer.">
         <Switch aria-label="Use Stream on this computer" checked={apps.stream} disabled={apps.stream && enabled.length === 1} onCheckedChange={(on) => setApp("stream", on)} />
       </Row>
-      <Row title="Hallel" hint="Worship lyrics and scripture. Coming later as a third app in the same installation.">
+      <Row title="Monitor" hint="Watches the NDI feeds between EasyWorship, vMix and other computers, and warns you when one stops. Works on a Mac or Windows, on any computer on the same network.">
+        <Switch aria-label="Use Monitor on this computer" checked={apps.monitor} disabled={apps.monitor && enabled.length === 1} onCheckedChange={(on) => setApp("monitor", on)} />
+      </Row>
+      <Row title="Hallel" hint="Worship lyrics and scripture. Coming later in the same installation.">
         <span className="text-xs text-zinc-500">Coming later</span>
       </Row>
       <Row title="Open with" hint={enabled.length > 1 ? "What this computer shows when Service Timer starts." : "Only one app is switched on, so it always opens that."}>
@@ -134,6 +138,7 @@ function AppsSection({ state, update }: { state: AppState; update: (patch: Parti
           <SelectContent>
             {apps.timer ? <SelectItem value="timer">Timer</SelectItem> : null}
             {apps.stream ? <SelectItem value="stream">Stream</SelectItem> : null}
+            {apps.monitor ? <SelectItem value="monitor">Monitor</SelectItem> : null}
             {enabled.length > 1 ? <SelectItem value="ask">Ask each time</SelectItem> : null}
           </SelectContent>
         </Select>

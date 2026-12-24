@@ -11,6 +11,8 @@ import { chooseStagePlacement, type DisplayInfo, type StagePlacement } from "./d
 import { createJsonStore, type JsonStore } from "./storage";
 import type { AppState, DisplayStatus, MenuAction, Settings, TimerCommand, UpdateStatus, VmixStatus, WebControlStatus } from "../shared/ipc";
 import { menuTemplate } from "./menu";
+import { createNdiMonitor } from "./ndi-monitor";
+import { isMonitorSettings, type MonitorStatus } from "../shared/monitor";
 import { createVmixClient } from "./vmix-client";
 import { createVmixConsole } from "./vmix-console";
 import { createVmixLauncher, findVmixProgram, isVmixRunning } from "./vmix-launcher";
@@ -101,8 +103,10 @@ function isSettings(value: unknown): value is Settings {
     && (value.apps === undefined || (isRecord(value.apps)
       && (value.apps.timer === undefined || typeof value.apps.timer === "boolean")
       && (value.apps.stream === undefined || typeof value.apps.stream === "boolean")
-      && (value.apps.timer !== false || value.apps.stream === true)))
-    && (value.startApp === undefined || value.startApp === "timer" || value.startApp === "stream" || value.startApp === "ask")
+      && (value.apps.monitor === undefined || typeof value.apps.monitor === "boolean")
+      && (value.apps.timer !== false || value.apps.stream === true || value.apps.monitor === true)))
+    && (value.monitor === undefined || isMonitorSettings(value.monitor))
+    && (value.startApp === undefined || value.startApp === "timer" || value.startApp === "stream" || value.startApp === "monitor" || value.startApp === "ask")
     && (value.dangerAtSeconds === undefined || (isInteger(value.dangerAtSeconds) && value.dangerAtSeconds >= 0 && value.dangerAtSeconds <= 600))
     && (value.chime === undefined || value.chime === "off" || value.chime === "time-up" || value.chime === "warning-and-time-up")
     && (value.overtimeSign === undefined || value.overtimeSign === "plus" || value.overtimeSign === "minus")
@@ -187,6 +191,9 @@ function isTimerCommand(value: unknown): value is TimerCommand {
     case "skipAutoStartToday":
     case "clearVmixPreset":
     case "dismissStreamAlert":
+    case "dismissStoppedFeeds":
+    case "closeFeed":
+    case "openNdiSite":
     case "vmixClearOnTop":
     case "vmixFixStrays":
     case "vmixLiftBlack":
@@ -198,8 +205,11 @@ function isTimerCommand(value: unknown): value is TimerCommand {
       return value.file === "preset" || value.file === "program";
     case "vmixRestart":
     case "vmixPreview":
-    case "vmixReconnect":
       return typeof value.key === "string";
+    case "vmixReconnect":
+      return typeof value.key === "string" && (value.source === undefined || (typeof value.source === "string" && value.source.length <= 300));
+    case "showFeed":
+      return isInteger(value.displayId) && (value.source === undefined || typeof value.source === "string");
     case "vmixOnTop":
       return typeof value.key === "string" && typeof value.on === "boolean";
     case "vmixTake":
@@ -249,6 +259,8 @@ function isTimerCommand(value: unknown): value is TimerCommand {
 
 let controlWindow: BrowserWindow | null = null;
 let stageWindow: BrowserWindow | null = null;
+let monitorWindow: BrowserWindow | null = null;
+let monitorShowing: MonitorStatus["showing"];
 let placement: StagePlacement | null = null;
 let state: RunState;
 let currentPlan: Plan = defaultPlan;
@@ -350,6 +362,7 @@ function toAppState(now: number): AppState {
     reports: reportList,
     lastEndedReportId,
     vmix: vmixStatus(),
+    monitor: { ...ndiMonitor.status(), showing: monitorShowing },
     web: { ...webStatus, pin: settings.phoneControl ? settings.phonePin : undefined, phones: webStatus.running ? webControl.phones() : [] },
   };
 }
@@ -448,9 +461,10 @@ const DEFAULT_VMIX: VmixSettings = { enabled: false, url: DEFAULT_VMIX_URL, inpu
 /** Which panes in the control window are playing real video from vMix right now. */
 let vmixVideoPlaying = { live: false, preview: false };
 
-/** Apps this computer uses. The timer is on unless switched off; Stream is off unless switched on. */
+/** Apps this computer uses. The timer is on unless switched off; the others are off unless switched on. */
 const timerOn = () => settings.apps?.timer !== false;
 const streamOn = () => settings.apps?.stream === true;
+const monitorOn = () => settings.apps?.monitor === true;
 const vmixSettings = () => settings.vmix ?? DEFAULT_VMIX;
 
 /** Is vMix on this computer? Its own network address counts, as well as 127.0.0.1. */
@@ -477,7 +491,7 @@ const vmixClient = createVmixClient({
     if (vmixClient.connection().connected && vmixLauncher.arrived()) focusControlWindow();
     broadcastState();
   },
-  canSnapshot: vmixIsHere,
+  canSnapshot: () => streamOn() && vmixIsHere(),
   // Panes playing real video don't need snapshots, which saves vMix the work.
   videoPlaying: () => vmixVideoPlaying,
   snapshotDir: join(app.getPath("temp"), `service-timer-vmix-${process.pid}`),
@@ -536,7 +550,7 @@ function saveVmixFile(patch: Pick<VmixSettings, "preset" | "program">): void {
 /** Connect to vMix when the console is switched on (and reconnect if its address changes). */
 function syncVmix(previousUrl?: string): void {
   const config = vmixSettings();
-  if (!config.enabled || !streamOn()) {
+  if (!config.enabled || !(streamOn() || monitorOn())) {
     stopVmix();
     return;
   }
@@ -548,6 +562,70 @@ function stopVmix(): void {
   vmixClient.stop();
   vmixConsole.stop();
   vmixLauncher.stop();
+}
+
+// ---------- NDI Monitor ----------
+
+const ndiMonitor = createNdiMonitor({
+  receiverPath: join(__dirname, "ndi-receiver.js"),
+  getFeeds: () => settings.monitor?.feeds ?? [],
+  getExtraIPs: () => {
+    const { enabled, url } = vmixSettings();
+    const vmixComputer = enabled && !vmixIsHere() ? new URL(url).hostname : "";
+    return [vmixComputer, process.env.SERVICE_TIMER_E2E_NDI_IPS ?? ""].filter(Boolean).join(",");
+  },
+  onChange: () => broadcastState(),
+});
+
+function syncMonitor(): void {
+  if (!monitorOn()) {
+    ndiMonitor.stop();
+    closeFeed();
+    return;
+  }
+  ndiMonitor.start();
+  ndiMonitor.sync();
+}
+
+/** Fill a display with one feed, or with all of them. Esc closes it. */
+function showFeed(source: string | undefined, displayId: number): void {
+  const display = getDisplaySnapshot().find((candidate) => candidate.id === displayId);
+  if (!display || !monitorOn()) return;
+  // The stage timer always wins its own screen.
+  if (timerOn() && placement?.mode === "stage-window" && placement.activeDisplayId === displayId) return;
+  closeFeed();
+  monitorShowing = { source, displayId };
+  const window = new BrowserWindow({
+    ...display.bounds,
+    show: false,
+    frame: false,
+    backgroundColor: "#000000",
+    title: "Service Monitor",
+    webPreferences: { preload: join(__dirname, "../preload/index.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  monitorWindow = window;
+  window.removeMenu();
+  window.once("ready-to-show", () => {
+    if (process.platform === "darwin") window.setSimpleFullScreen(true);
+    else if (process.env.NODE_ENV !== "test") window.setFullScreen(true);
+    window.show();
+  });
+  window.webContents.on("did-finish-load", () => broadcastState());
+  window.on("closed", () => {
+    if (monitorWindow !== window) return;
+    monitorWindow = null;
+    monitorShowing = undefined;
+    broadcastState();
+  });
+  if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(`${process.env.ELECTRON_RENDERER_URL}/monitor.html`);
+  else void window.loadFile(join(__dirname, "../renderer/monitor.html"));
+}
+
+function closeFeed(): void {
+  const window = monitorWindow;
+  monitorWindow = null;
+  monitorShowing = undefined;
+  if (window && !window.isDestroyed()) window.destroy();
 }
 
 function vmixStatus(): VmixStatus {
@@ -724,9 +802,9 @@ let menuKey = "";
 
 /** About box: the Mac has its own panel; Windows gets a simple dialog with the logo. */
 function showAbout(): void {
-  const detail = `Version ${app.getVersion()}\nA stage countdown timer for church services.\nRCCG City of God For All Nations, Stirling.`;
+  const detail = `Version ${app.getVersion()}\nA stage countdown timer for church services.\nRCCG City of God For All Nations, Stirling.\n\nNDI® is a registered trademark of Vizrt NDI AB. https://ndi.video`;
   if (process.platform === "darwin") {
-    app.setAboutPanelOptions({ applicationName: "Service Timer", applicationVersion: app.getVersion(), copyright: "RCCG City of God For All Nations, Stirling" });
+    app.setAboutPanelOptions({ applicationName: "Service Timer", applicationVersion: app.getVersion(), copyright: "RCCG City of God For All Nations, Stirling\nNDI® is a registered trademark of Vizrt NDI AB. ndi.video" });
     app.showAboutPanel();
     return;
   }
@@ -788,6 +866,7 @@ function broadcastState(now = Date.now()): void {
   const payload = toAppState(now);
   sendTo(controlWindow, payload);
   sendTo(stageWindow, payload);
+  sendTo(monitorWindow, payload);
   // Phones get two updates a second, plus one straight after any change.
   if (now - lastWebBroadcast >= 450) {
     lastWebBroadcast = now;
@@ -892,7 +971,10 @@ function applyStageWindowMode(targetWindow: BrowserWindow): void {
 }
 
 function updatePlacement(): void {
-  placement = chooseStagePlacement(getDisplaySnapshot(), settings.stageDisplayId ?? placement?.preferredDisplayId);
+  const displays = getDisplaySnapshot();
+  placement = chooseStagePlacement(displays, settings.stageDisplayId ?? placement?.preferredDisplayId);
+  const onStage = timerOn() && placement.mode === "stage-window" && placement.activeDisplayId === monitorShowing?.displayId;
+  if (monitorShowing && (onStage || !displays.some((display) => display.id === monitorShowing?.displayId))) closeFeed();
   if (!stageWindow) return;
   applyStageWindowMode(stageWindow);
   broadcastState();
@@ -931,6 +1013,7 @@ function createControlWindow(): BrowserWindow {
 
   window.on("closed", () => {
     controlWindow = null;
+    closeFeed();
     // Closing the control window always closes the stage window too (EXE-9).
     if (process.env.NODE_ENV !== "test") app.quit();
   });
@@ -1127,6 +1210,7 @@ function afterRunChange(before: RunState, now: number, cause: Cause): void {
 
 function registerIpc(): void {
   ipcMain.on("command", (_, payload: unknown) => handleCommand(payload));
+  ipcMain.on("monitor:pictures", (event) => ndiMonitor.connect(event.sender));
   ipcMain.on("vmix:video", (_, live: unknown, preview: unknown) => {
     vmixVideoPlaying = { live: live === true, preview: preview === true };
   });
@@ -1159,6 +1243,14 @@ function handleCommand(payload: unknown): void {
       saveVmixFile({ preset: undefined });
     } else if (payload.type === "dismissStreamAlert") {
       vmixConsole.dismissStreamAlert();
+    } else if (payload.type === "dismissStoppedFeeds") {
+      ndiMonitor.dismiss();
+    } else if (payload.type === "showFeed") {
+      showFeed(payload.source, payload.displayId);
+    } else if (payload.type === "closeFeed") {
+      closeFeed();
+    } else if (payload.type === "openNdiSite") {
+      void shell.openExternal("https://ndi.video/");
     } else if (payload.type === "savePlans") {
       if (!payload.plans.length) return;
       plans = payload.plans;
@@ -1193,6 +1285,7 @@ function handleCommand(payload: unknown): void {
         vmix: payload.settings.vmix && { ...payload.settings.vmix, preset, program },
       };
       syncVmix(vmixUrlBefore);
+      syncMonitor();
       app.setLoginItemSettings({ openAtLogin: settings.openAtLogin });
       store?.write("settings.json", settings);
       updatePlacement();
@@ -1336,6 +1429,7 @@ if (!singleInstanceLock) {
     startTickLoop();
     void syncWebControl();
     syncVmix();
+    syncMonitor();
     updatePowerBlocker();
     setupUpdater();
     persistenceTimer = setInterval(persistRunState, 5_000);
@@ -1356,6 +1450,7 @@ app.on("window-all-closed", () => {
   if (updateCheckTimer) clearInterval(updateCheckTimer);
   if (updateRetryTimer) clearTimeout(updateRetryTimer);
   stopVmix();
+  ndiMonitor.stop();
   if (persistenceTimer) clearInterval(persistenceTimer);
   persistRunState();
   if (powerBlockerId !== null) {

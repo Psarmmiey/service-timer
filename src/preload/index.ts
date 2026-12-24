@@ -20,6 +20,9 @@ const api: Api = {
   getVmixThumb(key: string) {
     return ipcRenderer.invoke("vmix:thumb", key);
   },
+  openPictures() {
+    ipcRenderer.send("monitor:pictures");
+  },
   setVmixVideo(live: boolean, preview: boolean) {
     ipcRenderer.send("vmix:video", live, preview);
   },
@@ -34,5 +37,8 @@ const api: Api = {
     };
   },
 };
+
+// Ports can't cross the context bridge, only a window message.
+ipcRenderer.on("monitor:pictures", (event) => window.postMessage("monitor:pictures", "*", event.ports));
 
 contextBridge.exposeInMainWorld("api", api);

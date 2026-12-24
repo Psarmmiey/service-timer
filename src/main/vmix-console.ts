@@ -80,7 +80,7 @@ export function createVmixConsole(options: VmixConsoleOptions): VmixConsole {
         report("That input isn't in vMix any more.");
         return;
       }
-      if (command.type === "vmixReconnect" && input.type.toLowerCase() === "ndi" && !input.ndiSource) {
+      if (command.type === "vmixReconnect" && input.type.toLowerCase() === "ndi" && !input.ndiSource && !command.source) {
         report(`Add the NDI source name for ${input.name} in Arrange inputs first, so it can be selected again.`);
         return;
       }

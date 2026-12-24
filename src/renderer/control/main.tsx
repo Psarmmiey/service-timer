@@ -8,6 +8,7 @@ import {
   EyeOff,
   GripVertical,
   HelpCircle,
+  MonitorPlay,
   Smartphone,
   Pause,
   Play,
@@ -49,6 +50,8 @@ import { useChime } from "./chime";
 import { isLateStart, isLiveView, MINUTE_MS, planWhenLabel, plannedStartOf, send } from "./common";
 import { PlanEditorDialog, type PlanRequest } from "./plan-editor";
 import { ReportsDialog } from "./reports-dialog";
+import { MonitorView, StoppedFeedsBar, useFeedChime } from "./monitor-view";
+import { stoppedFeeds } from "../../shared/monitor";
 import { StreamView } from "./stream-view";
 import type { AppName } from "../../shared/ipc";
 import { SettingsDialog, type Section as SettingsSection } from "./settings-dialog";
@@ -197,14 +200,16 @@ function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
   );
 }
 
-const APP_ORDER: AppName[] = ["timer", "stream"];
-const appsOn = (state: AppState): Record<AppName, boolean> => ({ timer: state.settings.apps?.timer !== false, stream: state.settings.apps?.stream === true });
+const APP_ORDER: AppName[] = ["timer", "stream", "monitor"];
+const APP_LABEL: Record<AppName, string> = { timer: "Timer", stream: "Stream", monitor: "Monitor" };
+const appsOn = (state: AppState): Record<AppName, boolean> => ({ timer: state.settings.apps?.timer !== false, stream: state.settings.apps?.stream === true, monitor: state.settings.apps?.monitor === true });
 
 /** "What are you doing today?" when this computer is set to ask at launch. */
 function AppChooser({ apps, onChoose }: { apps: AppName[]; onChoose: (app: AppName) => void }) {
   const about: Record<AppName, { title: string; text: string; icon: typeof Clock3 }> = {
     timer: { title: "Timer", text: "Run the service countdown on the stage screen.", icon: Clock3 },
     stream: { title: "Stream", text: "Control vMix: preview, take, graphics on top, go live.", icon: Radio },
+    monitor: { title: "Monitor", text: "Watch every NDI feed, and know when one stops.", icon: MonitorPlay },
   };
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-6 p-8">
@@ -467,10 +472,12 @@ function ControlApp() {
   // Which app is showing: Timer, Stream, or the choice screen. Settings, Apps decides what this
   // computer uses and what opens first.
   const [screen, setScreen] = useState<AppName | "choose" | null>(null);
+  const [feedToFind, setFeedToFind] = useState<{ source: string } | null>(null);
+  useFeedChime(state);
   const screenRef = useRef(screen);
   screenRef.current = screen;
   const chooseScreen = (next: AppName) => setScreen(next);
-  const appsKey = state ? `${state.settings.apps?.timer !== false}|${state.settings.apps?.stream === true}` : "";
+  const appsKey = state ? JSON.stringify(appsOn(state)) : "";
   useEffect(() => {
     if (!state) return;
     const on = appsOn(state);
@@ -667,7 +674,7 @@ function ControlApp() {
       <main className="flex h-full min-h-0 flex-col bg-zinc-50 text-zinc-950">
         <header className="flex h-[52px] shrink-0 items-center gap-3 border-b border-zinc-200 bg-white px-4">
           <div className="flex items-center gap-2 text-sm font-bold">
-            {screen === "stream" ? <><Radio className="size-5" /> Service Stream</> : <><Clock3 className="size-5" /> Service Timer</>}
+            {screen === "stream" ? <><Radio className="size-5" /> Service Stream</> : screen === "monitor" ? <><MonitorPlay className="size-5" /> Service Monitor</> : <><Clock3 className="size-5" /> Service Timer</>}
           </div>
           {enabledApps.length > 1 && screen !== "choose" ? (
           <div className="flex rounded-md border border-zinc-200 p-0.5" role="tablist" aria-label="Screen">
@@ -680,7 +687,8 @@ function ControlApp() {
                 className={`rounded px-2.5 py-1 text-xs font-medium ${screen === key ? "bg-zinc-950 text-zinc-50" : "text-zinc-600 hover:bg-zinc-100"}`}
                 onClick={() => chooseScreen(key)}
               >
-                {key === "timer" ? "Timer" : "Stream"}
+                {APP_LABEL[key]}
+                {key === "monitor" && stoppedFeeds(state.monitor).length ? <span className="ml-1 inline-block size-1.5 rounded-full bg-red-600 align-middle" aria-label="A feed has stopped" /> : null}
                 {key === "stream" && state.vmix.enabled && !state.vmix.connected ? <span className="ml-1 inline-block size-1.5 rounded-full bg-amber-500 align-middle" aria-label="vMix not connected" /> : null}
                 {key === "stream" && state.vmix.connected && state.vmix.state?.streaming ? <span className="ml-1 inline-block size-1.5 rounded-full bg-red-600 align-middle" aria-label="On air" /> : null}
               </button>
@@ -736,7 +744,13 @@ function ControlApp() {
           </div>
         ) : null}
 
-        {screen === null ? null : screen === "choose" ? <AppChooser apps={enabledApps} onChoose={chooseScreen} /> : screen === "stream" ? <StreamView state={state} /> : (
+        {(screen === "timer" || screen === "stream") && appsOn(state).monitor && state.settings.monitor?.warnElsewhere !== false && stoppedFeeds(state.monitor).length ? (
+          <div className="shrink-0 px-3 pt-3">
+            <StoppedFeedsBar state={state} onOpen={(source) => { setFeedToFind({ source }); chooseScreen("monitor"); }} />
+          </div>
+        ) : null}
+
+        {screen === null ? null : screen === "choose" ? <AppChooser apps={enabledApps} onChoose={chooseScreen} /> : screen === "stream" ? <StreamView state={state} /> : screen === "monitor" ? <MonitorView state={state} target={feedToFind} /> : (
         <div className="flex min-h-0 flex-1 gap-4 p-4">
           <section className="flex min-w-0 flex-1 flex-col gap-3">
             <div className="flex min-h-0 flex-1 gap-3">

@@ -22,3 +22,22 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run test:ci
+
+  # NDI is a different library on each system, so receive real feeds on both.
+  ndi:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npm run build
+      - run: npx vitest run src/e2e/monitor.smoke.test.ts --test-timeout=20000

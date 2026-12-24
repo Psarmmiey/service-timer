@@ -47,12 +47,12 @@ Unsigned Mac builds do not support OTA updates. Reinstall the newer `.dmg` or `.
 
 ## Apps on each computer
 
-One installation offers more than one app: **Timer** and **Stream** (Hallel may join later). Each computer chooses in **Settings > Apps**:
+One installation offers more than one app: **Timer**, **Stream** and **Monitor** (Hallel may join later). Each computer chooses in **Settings > Apps**:
 
-- **Timer** is on and **Stream** is off unless changed, so a timer laptop never shows streaming controls.
+- **Timer** is on, and **Stream** and **Monitor** are off, unless changed, so a timer laptop never shows streaming controls.
 - A computer with the Timer switched off never shows the stage screen, never starts a service by itself, and has no Timer menu or timer settings. Use this on the vMix computer.
-- **Open with** sets what opens at launch: Timer, Stream, or **Ask each time** ("What are you doing today?").
-- With both apps on, switch between them at the top left.
+- **Open with** sets what opens at launch: Timer, Stream, Monitor, or **Ask each time** ("What are you doing today?").
+- With more than one app on, switch between them at the top left.
 
 ## Stream console (vMix)
 
@@ -83,6 +83,21 @@ Setting up, once:
 Where the stream goes, its key and its quality stay in vMix (the cog beside **Stream**); vMix doesn't let other apps change them. Input pictures and opening vMix need vMix on the same computer.
 
 The timer's single-key shortcuts are switched off on the Stream screen, so Space and the arrows can't change the timer by surprise.
+
+## Monitor (NDI feeds)
+
+The **Monitor** app (switch it on in Settings > Apps) watches the NDI feeds going between EasyWorship, vMix and other computers. It works on Mac and Windows, on any computer on the same network, and doesn't need vMix or EasyWorship on that computer.
+
+- **First time:** it lists the feeds it finds. Name them, switch on the ones to watch and press **Start watching**. If the computer asks about using the local network, choose **Allow**.
+- **Every feed on one screen**, with where it comes from and goes to. Three across from five feeds up, and more than nine scroll.
+- **A red bar names any feed that stops**, on Timer and Stream as well, with a chime if you want one. It goes away when the feed comes back. A picture that only sits still, like lyrics, is never treated as stopped, and nor is a feed that hasn't started yet that day.
+- Warnings only show on computers that have Monitor switched on.
+- **Click a feed** to see it large at full quality, with its sound level, missed frames and when it last stopped. **Listen on this computer** plays its sound, and is off each time.
+- **Reconnect in vMix** makes vMix select the feed again. On another computer, first enter the address vMix shows under Settings, Web Controller. Feeds going into EasyWorship have to be chosen again in EasyWorship.
+- **Full screen** shows one feed, or all of them, on any screen except the stage timer's. Esc closes it.
+- Full-quality NDI is heavy, so use a network cable where you can. The screen with every feed uses NDI's small pictures.
+
+NDI® is a registered trademark of Vizrt NDI AB. See [ndi.video](https://ndi.video/). The NDI library is included under its own licence, found in the app's resources folder under `ndi-licence`.
 
 ## Service reports
 

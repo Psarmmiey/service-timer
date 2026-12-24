@@ -313,7 +313,8 @@ export type VmixCommand =
   /** One input's sound, or everything going out when there is no key. */
   | { type: "vmixSound"; key?: string; on: boolean }
   | { type: "vmixWords"; key: string; texts: { name: string; value: string }[] }
-  | { type: "vmixReconnect"; key: string }
+  /** source: the NDI name to select, when it is known better than Arrange inputs knows it. */
+  | { type: "vmixReconnect"; key: string; source?: string }
   | { type: "vmixStreaming"; on: boolean }
   | { type: "vmixRecording"; on: boolean }
   | { type: "vmixExternal"; on: boolean };
@@ -354,7 +355,8 @@ export function callsFor(command: VmixCommand, state: VmixState, inputs: Arrange
     case "vmixReconnect": {
       const input = byKey(command.key);
       if (!input) return [];
-      if (input.type.toLowerCase() === "ndi" && input.ndiSource) return [{ Function: "NDISelectSourceByName", Input: input.key, Value: input.ndiSource }];
+      const source = command.source ?? input.ndiSource;
+      if (input.type.toLowerCase() === "ndi" && source) return [{ Function: "NDISelectSourceByName", Input: input.key, Value: source }];
       return [{ Function: "Restart", Input: input.key }];
     }
     case "vmixStep": {
