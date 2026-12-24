@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NDI Monitor</title>
+<style>
+:root{--bg:#09090b;--card:#131316;--soft:#1f1f24;--line:#2d2d33;--mid:#71717a;--sub:#a1a1aa;--ink:#fafafa;--inv:#09090b;--red:#dc2626;--redsoft:#450a0a;--redline:#7f1d1d;--redink:#fecaca;--green:#16a34a;--greenink:#4ade80;--amberink:#fbbf24}
+body.light{--bg:#fafafa;--card:#fff;--soft:#f4f4f5;--line:#e4e4e7;--mid:#a1a1aa;--sub:#52525b;--ink:#09090b;--inv:#fafafa;--redsoft:#fef2f2;--redline:#fca5a5;--redink:#991b1b;--greenink:#15803d;--amberink:#b45309}
+*{box-sizing:border-box}
+body{margin:0;background:#3f3f46;color:var(--ink);font:14px/1.4 Inter,system-ui,"Segoe UI",sans-serif}
+button,select,input{font:inherit;color:inherit}
+[hidden]{display:none!important}
+.picker{display:flex;flex-wrap:wrap;gap:6px;padding:10px;background:#27272a;color:#fafafa;align-items:center}
+.picker button{border:1px solid #52525b;background:none;border-radius:6px;padding:6px 10px;font-size:13px;cursor:pointer}
+.picker button[aria-pressed=true]{background:#fafafa;color:#09090b}
+.picker .end{margin-left:auto}
+#fit{overflow:hidden;margin:0 auto}
+#app{width:1366px;height:720px;background:var(--bg);display:flex;flex-direction:column;position:relative;transform-origin:0 0;overflow:hidden}
+header{height:52px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px;background:var(--card);border-bottom:1px solid var(--line);font-weight:600}
+.tabs{display:flex;border:1px solid var(--line);border-radius:7px;padding:2px}
+.tabs button{border:0;background:none;border-radius:5px;padding:5px 11px;font-weight:500;color:var(--sub);cursor:pointer}
+.tabs button.on{background:var(--ink);color:var(--inv)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--red);margin-left:5px;vertical-align:middle}
+.clock{margin-left:auto;font-size:22px;font-variant-numeric:tabular-nums}
+.btn{height:32px;padding:0 12px;border:1px solid var(--line);border-radius:7px;background:var(--card);font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--soft)}
+.btn.main{background:var(--ink);color:var(--inv);border-color:var(--ink)}
+.btn.red{background:#b91c1c;border-color:#b91c1c;color:#fff}
+:is(.btn,.tabs button,.picker button,.tile,.sw):focus-visible{outline:2px solid #3b82f6;outline-offset:2px}
+.view{flex:1;min-height:0;display:none;padding:12px;gap:12px}
+.view.show{display:grid}
+.cols{grid-template-columns:1fr 280px}
+.col{display:flex;flex-direction:column;gap:12px;min-height:0;min-width:0}
+.bar{display:flex;align-items:center;gap:10px;min-height:46px;padding:6px 12px;border:1px solid var(--line);border-radius:9px;background:var(--card)}
+.bar p{margin:0;flex:1}
+.bar.bad{background:var(--redsoft);border-color:var(--redline);color:var(--redink)}
+.bar.bad .btn:not(.red){color:var(--ink)}
+.wall{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-content:start}
+.tile{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card);text-align:left;padding:0;cursor:pointer;display:block;width:100%}
+.tile.bad{border-color:var(--red);box-shadow:0 0 0 1px var(--red)}
+.pic{position:relative;aspect-ratio:16/9;overflow:hidden;background:#0b0b0c;color:#fff;container-type:inline-size;display:block}
+.tile{background:#000}.meta{background:var(--card)}
+.tile .pic{margin:0 auto}.wall .pic{width:388px;height:218px}.strip .pic{width:156px;height:88px}
+.big{background:#000;border-radius:10px;overflow:hidden}.big .pic{width:804px;height:452px;margin:0 auto}
+.meta{display:grid;grid-template-columns:1fr auto;gap:0 10px;padding:8px 11px;align-items:center}
+.name{font-weight:600;font-size:15px}
+.small{font-size:12px;color:var(--sub)}
+.ok{color:var(--greenink);font-weight:600;font-size:13px}
+.no{color:#f87171;font-weight:600;font-size:13px}
+body.light .no{color:#b91c1c}
+.meter{height:5px;border-radius:9px;background:var(--line);overflow:hidden}
+.meter i{display:block;height:100%;background:var(--green)}
+.panel{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:12px}
+h2{font-size:14px;margin:0}
+.src{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.src>div{flex:1;min-width:0}
+.sw{appearance:none;width:34px;height:20px;border-radius:20px;background:var(--mid);position:relative;margin:0;flex:none;cursor:pointer}
+.sw::after{content:"";position:absolute;width:16px;height:16px;top:2px;left:2px;border-radius:50%;background:#fff}
+.sw:checked{background:var(--green)}.sw:checked::after{left:16px}
+select,.field{height:34px;width:100%;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:0 9px}
+dl{margin:8px 0 0;display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:13px}
+dt{color:var(--sub)}dd{margin:0;text-align:right}
+/* pretend pictures */
+.lyrics{background:radial-gradient(circle at 30% 20%,#7c2d12,#1c0a2e 70%)}
+.lyrics b{position:absolute;inset:auto 5% 12%;text-align:center;font-size:5.4cqw;line-height:1.15;font-weight:700}
+.cam{background:linear-gradient(#25183f 0 58%,#0f0b1a 58%)}
+.cam::before{content:"";position:absolute;left:44%;top:27%;width:9cqw;height:9cqw;border-radius:50%;background:#8d5a3c;box-shadow:0 12cqw 0 3cqw #1e3a8a}
+.cam::after{content:"";position:absolute;left:39%;bottom:0;width:18%;height:38%;background:#5b3a1e;border-top:1cqw solid #7c5230}
+.out .logo{position:absolute;right:4%;top:6%;width:6cqw;height:6cqw;border:.7cqw solid #fff;border-radius:50%}
+.next{background:#f4ecd8;color:#3b1d0a}
+.next b{position:absolute;left:7%;top:30%;font-size:8cqw;line-height:1.05}
+.gone::after{content:"";position:absolute;inset:0;background:rgba(0,0,0,.72)}
+.gone{filter:grayscale(1)}
+.msg{position:absolute;inset:0;z-index:2;display:grid;place-content:center;text-align:center;background:none;color:#fff}
+.msg strong{font-size:22px}
+.full{padding:0;position:absolute;inset:0;background:#000;z-index:5}
+.full .pic{height:100%;aspect-ratio:auto}
+.tag{position:absolute;left:18px;top:16px;z-index:3;background:rgba(0,0,0,.65);color:#fff;border-radius:7px;padding:6px 11px;font-size:13px}
+.center{place-content:center}
+</style>
+</head>
+<body>
+<nav class="picker" aria-label="Mock-up screens">
+  <button data-go="wall">1 All fine</button><button data-go="dropped">2 A feed drops</button><button data-go="one">3 One feed large</button><button data-go="full">4 Full screen</button><button data-go="stream">5 Warning on Stream</button><button data-go="first">6 First time</button>
+  <button class="end" id="theme">Light or dark</button>
+</nav>
+<div id="fit"><div id="app">
+  <header>
+    <span id="title">Service Monitor</span>
+    <div class="tabs"><button>Timer</button><button data-go="stream" id="t-stream">Stream</button><button data-go="wall" id="t-mon">Monitor<span class="dot" id="mon-dot" hidden></span></button></div>
+    <span class="clock">10:42</span>
+  </header>
+
+  <main class="view cols" id="v-wall">
+    <div class="col">
+      <div class="bar" id="fine"><span class="ok">●</span><p>All 4 feeds are coming through.</p><button class="btn" data-go="full">Show on another screen</button></div>
+      <div class="bar bad" id="bad" role="alert"><p><b>Lyrics has stopped.</b> Nothing has arrived from EasyWorship for 12 seconds. vMix is showing its last picture.</p><button class="btn red">Reconnect in vMix</button><button class="btn">What to check</button></div>
+      <div class="wall">
+        <button class="tile" data-go="one" id="lyr"><span class="pic lyrics" id="lyrpic"><b>THANK YOU FOR<br>LIFTING MY HEAD</b></span><span class="msg" hidden></span>
+          <span class="meta"><span class="name">Lyrics</span><span class="ok" id="lyrs">● Good</span><span class="small">EasyWorship to vMix</span><span class="small">1080p · 30 fps</span></span></button>
+        <button class="tile" data-go="one"><span class="pic cam"></span><span class="meta"><span class="name">Camera for EasyWorship</span><span class="ok">● Good</span><span class="small">vMix to EasyWorship</span><span class="small">1080p · 30 fps</span></span></button>
+        <button class="tile" data-go="one"><span class="pic cam out"><i class="logo"></i></span><span class="meta"><span class="name">vMix output</span><span class="ok">● Good</span><span class="small">What goes to the stream</span><span class="small">1440p · 30 fps</span></span></button>
+        <button class="tile" data-go="one"><span class="pic next"><b>Announcements</b></span><span class="meta"><span class="name">EasyWorship second output</span><span class="ok">● Good</span><span class="small">Picture unchanged for 4 min</span><span class="small">1080p · 30 fps</span></span></button>
+      </div>
+    </div>
+    <aside class="col">
+      <section class="panel"><h2>Feeds on the network</h2><p class="small" style="margin:2px 0 8px">Switch on the ones to watch.</p>
+        <div class="src"><div>Lyrics<div class="small">MSI (EasyWorship - Live)</div></div><input class="sw" type="checkbox" checked aria-label="Watch Lyrics"></div>
+        <div class="src"><div>Camera for EasyWorship<div class="small">MSI (vMix - Output 2)</div></div><input class="sw" type="checkbox" checked aria-label="Watch Camera for EasyWorship"></div>
+        <div class="src"><div>vMix output<div class="small">MSI (vMix - Output 1)</div></div><input class="sw" type="checkbox" checked aria-label="Watch vMix output"></div>
+        <div class="src"><div>EasyWorship second output<div class="small">MSI (EasyWorship - Alt)</div></div><input class="sw" type="checkbox" checked aria-label="Watch EasyWorship second output"></div>
+        <div class="src"><div>New: not named yet<div class="small">MEDIA-PC (Test Pattern)</div></div><input class="sw" type="checkbox" aria-label="Watch the new feed"></div>
+      </section>
+      <section class="panel"><h2>If a feed stops</h2>
+        <div class="src" style="border:0"><div>Show it on Timer and Stream too</div><input class="sw" type="checkbox" checked aria-label="Warn on other screens"></div>
+        <div class="src"><div>Chime on this laptop</div><input class="sw" type="checkbox" aria-label="Chime"></div>
+      </section>
+    </aside>
+  </main>
+
+  <main class="view cols" id="v-one">
+    <div class="col">
+      <div class="bar"><button class="btn" data-go="wall">Back to all feeds</button><p><b>Lyrics</b> <span class="ok">● Good</span></p><button class="btn main" data-go="full">Full screen</button></div>
+      <div class="big"><div class="pic lyrics"><b>THANK YOU FOR<br>LIFTING MY HEAD</b></div></div>
+      <div class="strip" style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px">
+        <button class="tile" style="border-color:var(--ink)"><span class="pic lyrics"><b>THANK YOU FOR<br>LIFTING MY HEAD</b></span></button><button class="tile"><span class="pic cam"></span></button><button class="tile"><span class="pic cam out"><i class="logo"></i></span></button><button class="tile"><span class="pic next"><b>Announcements</b></span></button>
+      </div>
+    </div>
+    <aside class="col">
+      <section class="panel"><h2>About this feed</h2><dl><dt>From</dt><dd>MSI (EasyWorship - Live)</dd><dt>Picture</dt><dd>1920 × 1080, 30 fps</dd><dt>Missed frames</dt><dd>0 in the last minute</dd><dt>Watching since</dt><dd>09:12</dd><dt>Stopped today</dt><dd>Once, 10:41 for 12 s</dd></dl></section>
+      <section class="panel"><h2>Sound</h2><div class="meter" style="margin:10px 0 4px"><i style="width:4%"></i></div><div class="meter"><i style="width:4%"></i></div><div class="src" style="border:0;padding-bottom:0"><div>Listen on this laptop<div class="small">Off, so the room never hears it</div></div><input class="sw" type="checkbox" aria-label="Listen on this laptop"></div></section>
+      <section class="panel"><h2>In vMix</h2><p class="small" style="margin:4px 0 8px">Used by this input, so Reconnect can fix it.</p><select aria-label="vMix input"><option>6 Bible/Lyrics</option></select><button class="btn" style="width:100%;margin-top:8px">Reconnect in vMix</button></section>
+      <section class="panel"><h2>Name</h2><input class="field" style="margin-top:8px" value="Lyrics" aria-label="Name"></section>
+    </aside>
+  </main>
+
+  <main class="view full" id="v-full"><div class="pic lyrics"><span class="tag">Lyrics · Good · Esc to close (this label fades away)</span><b>THANK YOU FOR<br>LIFTING MY HEAD</b></div></main>
+
+  <main class="view cols" id="v-stream">
+    <div class="col">
+      <div class="bar bad" role="alert"><p><b>Lyrics has stopped.</b> Nothing from EasyWorship for 12 seconds.</p><button class="btn red">Reconnect in vMix</button><button class="btn" data-go="dropped">Open Monitor</button></div>
+      <div style="display:grid;grid-template-columns:1fr 96px 1fr;gap:12px;align-items:center">
+        <div><div class="small">PREVIEW · Bible/Lyrics</div><div style="border-radius:9px;overflow:hidden;outline:2px solid var(--green)"><div class="pic lyrics gone"><b>THANK YOU FOR<br>LIFTING MY HEAD</b></div></div></div>
+        <div style="display:grid;gap:8px"><button class="btn main" style="height:56px">Take</button><button class="btn">Fade</button></div>
+        <div><div class="small">LIVE · USB Capture HDMI</div><div class="pic cam out" style="border-radius:9px;outline:2px solid var(--red)"><i class="logo"></i></div></div>
+      </div>
+      <p class="small" style="margin:0">The rest of the Stream screen stays as it is now.</p>
+    </div>
+    <aside class="col"><section class="panel"><h2>On air</h2></section><section class="panel"><h2>Sound on</h2><div class="meter" style="margin-top:8px"><i style="width:70%"></i></div></section></aside>
+  </main>
+
+  <main class="view center" id="v-first"><section class="panel" style="width:560px;padding:24px">
+    <h2 style="font-size:18px">Which feeds should we watch?</h2><p class="small" style="margin:4px 0 12px">These NDI feeds are on the network now. Give each one a name people will recognise.</p>
+    <div class="src"><input class="sw" type="checkbox" checked aria-label="Watch EasyWorship Live"><div class="small">MSI (EasyWorship - Live)</div><input class="field" style="width:220px" value="Lyrics" aria-label="Name"></div>
+    <div class="src"><input class="sw" type="checkbox" checked aria-label="Watch vMix Output 2"><div class="small">MSI (vMix - Output 2)</div><input class="field" style="width:220px" value="Camera for EasyWorship" aria-label="Name"></div>
+    <div class="src"><input class="sw" type="checkbox" checked aria-label="Watch vMix Output 1"><div class="small">MSI (vMix - Output 1)</div><input class="field" style="width:220px" value="vMix output" aria-label="Name"></div>
+    <div class="src"><input class="sw" type="checkbox" aria-label="Watch Test Pattern"><div class="small">MEDIA-PC (Test Pattern)</div><input class="field" style="width:220px" placeholder="Name" aria-label="Name"></div>
+    <p class="small">Missing one? Check its app is open and sending NDI, and that both computers are on the same network.</p>
+    <div style="display:flex;justify-content:flex-end"><button class="btn main" data-go="wall">Start watching</button></div>
+  </section></main>
+</div></div>
+<script>
+const $=(id)=>document.getElementById(id);
+function go(name){
+  const bad=name==="dropped";
+  document.querySelectorAll(".view").forEach(v=>v.classList.toggle("show",v.id==="v-"+(bad?"wall":name)));
+  document.querySelectorAll(".picker [data-go]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.go===name));
+  $("fine").style.display=bad?"none":"";$("bad").style.display=bad?"":"none";
+  $("lyr").classList.toggle("bad",bad);$("lyrpic").classList.toggle("gone",bad);
+  $("lyrs").className=bad?"no":"ok";$("lyrs").textContent=bad?"● Stopped 12 s ago":"● Good";
+  const s=name==="stream";$("t-stream").classList.toggle("on",s);$("t-mon").classList.toggle("on",!s);
+  $("title").textContent=s?"Service Stream":"Service Monitor";$("mon-dot").hidden=!(bad||s);
+  history.replaceState(null,"","#"+name);
+}
+document.addEventListener("click",e=>{const t=e.target.closest("[data-go]");if(t)go(t.dataset.go)});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")go("wall")});
+$("theme").onclick=()=>document.body.classList.toggle("light");
+function fit(){const k=Math.min(innerWidth/1366,(innerHeight-document.querySelector(".picker").offsetHeight)/720);const z=innerWidth<700?innerWidth/1366:Math.max(.4,k);$("app").style.transform=`scale(${z})`;$("fit").style.width=1366*z+"px";$("fit").style.height=720*z+"px"}
+addEventListener("resize",fit);fit();
+go(["wall","dropped","one","full","stream","first"].includes(location.hash.slice(1))?location.hash.slice(1):"wall");
+</script>
+</body>
+</html>
