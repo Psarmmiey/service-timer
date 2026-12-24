@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/Psarmmiey/service-timer/compare/v0.5.0...v0.6.0) (2026-12-24)
+
+
+### New
+
+* add the NDI Monitor and finish the Stream console ([#35](https://github.com/Psarmmiey/service-timer/issues/35)) ([68fc732](https://github.com/Psarmmiey/service-timer/commit/68fc732d9105e221e8c0c7a8d2661df780019ac2))
+
 ## [0.5.0](https://github.com/Psarmmiey/service-timer/compare/v0.4.0...v0.5.0) (2026-11-29)
 
 
