@@ -529,6 +529,8 @@ From Samuel: a third app that watches the NDI feeds both ways between EasyWorshi
 
 A feed has **stopped** when frames stop arriving: after 3 seconds if its sender has gone, or 10 if it is still connected but sending nothing. An unchanged picture is never a stop, because lyrics sit still; after a minute it is only noted. A feed that hasn't sent anything since the app opened is "Not sending yet", without a warning, so opening the app before EasyWorship is quiet. Waking from sleep and the receiver restarting get 10 seconds' grace. Dismissing a warning lasts until that feed comes back. When several stop together one bar names them all, and points at the computer they share.
 
+The Timer shows nothing about stopped feeds: no bar, no dot on the Monitor tab and no chime, because whoever runs the timer doesn't need it (from Samuel). Warnings stay on Monitor, its full-screen window and, unless switched off, Stream.
+
 NDI runs in its own process (`ndi-receiver`), so a crash in the NDI library can't stop the timer; it is started again by itself. Pictures go from that process straight to the window over a message port, at most one waiting per picture, so a slow window drops pictures rather than falling behind. Tiles use NDI's low-bandwidth stream; full quality is received only while a feed is shown large. Up to 30 feeds can be watched.
 
 Reconnect uses the Stream console's connection to vMix, which also runs for Monitor alone. The vMix input is found from its NDI name or chosen by hand. The computer vMix is on is also asked directly for its feeds, for networks that block discovery. NDI traffic is local, like phone control and vMix, and is an allowed exception to "no network at runtime". Full screen never covers the stage timer's screen.

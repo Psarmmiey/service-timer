@@ -473,7 +473,7 @@ function ControlApp() {
   // computer uses and what opens first.
   const [screen, setScreen] = useState<AppName | "choose" | null>(null);
   const [feedToFind, setFeedToFind] = useState<{ source: string } | null>(null);
-  useFeedChime(state);
+  useFeedChime(state, screen !== "timer");
   const screenRef = useRef(screen);
   screenRef.current = screen;
   const chooseScreen = (next: AppName) => setScreen(next);
@@ -688,7 +688,7 @@ function ControlApp() {
                 onClick={() => chooseScreen(key)}
               >
                 {APP_LABEL[key]}
-                {key === "monitor" && stoppedFeeds(state.monitor).length ? <span className="ml-1 inline-block size-1.5 rounded-full bg-red-600 align-middle" aria-label="A feed has stopped" /> : null}
+                {key === "monitor" && screen !== "timer" && stoppedFeeds(state.monitor).length ? <span className="ml-1 inline-block size-1.5 rounded-full bg-red-600 align-middle" aria-label="A feed has stopped" /> : null}
                 {key === "stream" && state.vmix.enabled && !state.vmix.connected ? <span className="ml-1 inline-block size-1.5 rounded-full bg-amber-500 align-middle" aria-label="vMix not connected" /> : null}
                 {key === "stream" && state.vmix.connected && state.vmix.state?.streaming ? <span className="ml-1 inline-block size-1.5 rounded-full bg-red-600 align-middle" aria-label="On air" /> : null}
               </button>
@@ -744,7 +744,7 @@ function ControlApp() {
           </div>
         ) : null}
 
-        {(screen === "timer" || screen === "stream") && appsOn(state).monitor && state.settings.monitor?.warnElsewhere !== false && stoppedFeeds(state.monitor).length ? (
+        {screen === "stream" && appsOn(state).monitor && state.settings.monitor?.warnElsewhere !== false && stoppedFeeds(state.monitor).length ? (
           <div className="shrink-0 px-3 pt-3">
             <StoppedFeedsBar state={state} onOpen={(source) => { setFeedToFind({ source }); chooseScreen("monitor"); }} />
           </div>

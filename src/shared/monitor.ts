@@ -19,7 +19,7 @@ export type MonitorFeed = {
 
 export type MonitorSettings = {
   feeds: MonitorFeed[];
-  /** Also show a stopped feed on Timer and Stream. Default on. */
+  /** Also show a stopped feed on Stream, never on the Timer. Default on. */
   warnElsewhere?: boolean;
   chime?: boolean;
 };

@@ -90,7 +90,7 @@ The **Monitor** app (switch it on in Settings > Apps) watches the NDI feeds goin
 
 - **First time:** it lists the feeds it finds. Name them, switch on the ones to watch and press **Start watching**. If the computer asks about using the local network, choose **Allow**.
 - **Every feed on one screen**, with where it comes from and goes to. Three across from five feeds up, and more than nine scroll.
-- **A red bar names any feed that stops**, on Timer and Stream as well, with a chime if you want one. It goes away when the feed comes back. A picture that only sits still, like lyrics, is never treated as stopped, and nor is a feed that hasn't started yet that day.
+- **A red bar names any feed that stops**, on Stream as well if you want, with an optional chime. The Timer never shows or sounds these warnings. It goes away when the feed comes back. A picture that only sits still, like lyrics, is never treated as stopped, and nor is a feed that hasn't started yet that day.
 - Warnings only show on computers that have Monitor switched on.
 - **Click a feed** to see it large at full quality, with its sound level, missed frames and when it last stopped. **Listen on this computer** plays its sound, and is off each time.
 - **Reconnect in vMix** makes vMix select the feed again. On another computer, first enter the address vMix shows under Settings, Web Controller. Feeds going into EasyWorship have to be chosen again in EasyWorship.

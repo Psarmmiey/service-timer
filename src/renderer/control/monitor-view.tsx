@@ -80,12 +80,12 @@ export function StoppedFeedsBar({ state, onOpen }: { state: AppState; onOpen: (s
   );
 }
 
-/** Chime on this laptop when another feed stops, if switched on. */
-export function useFeedChime(state: AppState | null): void {
+/** Chime on this laptop when another feed stops, if switched on. Never on the Timer, whose time up sound is the same. */
+export function useFeedChime(state: AppState | null, audible: boolean): void {
   const count = state ? stoppedFeeds(state.monitor).length : 0;
   const before = useRef(0);
   useEffect(() => {
-    if (count > before.current && state?.settings.monitor?.chime) playChime("time-up");
+    if (audible && count > before.current && state?.settings.monitor?.chime) playChime("time-up");
     before.current = count;
   }, [count]);
 }
@@ -257,9 +257,11 @@ function FeedList({ state }: { state: AppState }) {
       </section>
       <section className={PANEL} aria-label="If a feed stops">
         <h2 className="text-sm font-semibold">If a feed stops</h2>
-        <label className="mt-2 flex items-center gap-2 text-sm"><span className="flex-1">Show it on the other screens too</span>
-          <Switch aria-label="Show it on the other screens too" checked={settings.monitor?.warnElsewhere !== false} onCheckedChange={(warnElsewhere) => saveMonitor(state, { warnElsewhere })} />
-        </label>
+        {settings.apps?.stream ? (
+          <label className="mt-2 flex items-center gap-2 text-sm"><span className="flex-1">Show it on Stream too</span>
+            <Switch aria-label="Show it on Stream too" checked={settings.monitor?.warnElsewhere !== false} onCheckedChange={(warnElsewhere) => saveMonitor(state, { warnElsewhere })} />
+          </label>
+        ) : null}
         <label className="mt-2 flex items-center gap-2 text-sm"><span className="flex-1">Chime on this computer</span>
           <Switch aria-label="Chime on this computer" checked={settings.monitor?.chime === true} onCheckedChange={(chime) => saveMonitor(state, { chime })} />
         </label>

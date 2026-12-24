@@ -114,7 +114,7 @@ describe("NDI monitor", () => {
     await expect.poll(() => full.isClosed(), { timeout: 5_000 }).toBe(true);
   }, 40_000);
 
-  it("warns when a feed stops, on the Timer too, and clears when it comes back", async () => {
+  it("warns when a feed stops, on Stream too but never on the Timer, and clears when it comes back", async () => {
     await control.getByRole("button", { name: "Back to all feeds" }).click();
     await feeds.lyrics!.stop();
     await control.getByRole("alert").getByText("Lyrics has stopped.").waitFor({ timeout: 15_000 });
@@ -122,9 +122,18 @@ describe("NDI monitor", () => {
     // The last picture stays, even after looking at another screen.
     expect(await tile("Lyrics").locator("canvas").getAttribute("data-drawn")).toBe("true");
     await shot("stopped");
-    await control.getByRole("tab", { name: /Timer/ }).click();
-    await control.getByRole("alert").getByText("Lyrics has stopped.").waitFor();
+    await control.getByRole("tab", { name: "Timer" }).click();
+    await control.getByRole("button", { name: "Plans" }).waitFor();
+    expect(await control.getByText("Lyrics has stopped.").count()).toBe(0);
+    expect(await control.getByLabel("A feed has stopped").count()).toBe(0);
     await shot("stopped-on-timer");
+    await control.getByRole("button", { name: "Settings" }).click();
+    await control.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Apps" }).click();
+    await control.getByRole("switch", { name: "Use Stream on this computer" }).click();
+    await control.keyboard.press("Escape");
+    await control.getByRole("tab", { name: /^Stream/ }).click();
+    await control.getByRole("alert").getByText("Lyrics has stopped.").waitFor();
+    expect(await control.getByLabel("A feed has stopped").count()).toBe(1);
     await control.getByRole("alert").getByRole("button", { name: /Lyrics has stopped/ }).click();
     await control.getByText("1 of 2 feeds coming through.").waitFor();
     // Back under the same name but, like a restarted app, at a different address.
