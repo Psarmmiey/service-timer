@@ -19,7 +19,7 @@ All screens use the reference plan from the acceptance tests: Sunday service at 
 | 07 | [Late start prompt](07-late-start.html) | 9:55, 10 minutes late. Catch up to the clock (default), Start from the top, Start from a chosen item, each with its finish time. | FR-16 |
 | 08 | [Saved plans and editor](08-plans-editor.html) | Plan library (recurring and one-off) and the editor: start time, days (Sun, Mon...), auto-start, item rows. Delete plan sits away from Export. | FR-12, FR-12a |
 | 09 | [Settings](09-settings.html) | Stage display first (display picker, Identify, time-up style), then startup and power, plans and backup, updates last. | SS-1, FR-4, EXE-5, EXE-11 to EXE-13 |
-| 10 | [NDI Monitor](10-ndi-monitor.html) | Proposal, waiting for approval. One clickable page: all feeds fine, a feed stopped, one feed large, full screen, the warning on Stream, and first time. | None yet |
+| 10 | [NDI Monitor](10-ndi-monitor.html) | Proposal, waiting for approval. For Mac and Windows; vMix can be on another computer. One clickable page: all feeds fine, a feed stopped, one feed large, full screen, the warning on Stream, and first time. | None yet |
 
 States not drawn as separate screens: the no-second-screen banner (SS-4), the amber warning band (FR-3), blackout (FR-6) and the "Update ready" dot on Settings. Build them from the spec.
 
