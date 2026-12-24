@@ -7,6 +7,8 @@ directories:
 files:
   - out/**
   - package.json
+  # npm puts this on Apple silicon Macs too, where it is 30 MB that never runs.
+  - "!node_modules/@grandi/darwin-x64/**"
 # The NDI library can only be loaded from a real file.
 asarUnpack:
   - node_modules/@grandi/**
