@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { CHURCH_INPUTS, inputKey, vmixXml, type FixtureState } from "../shared/vmix-fixture";
+import { CHURCH_INPUTS, inputKey, TRACKS, vmixXml, type FixtureState } from "../shared/vmix-fixture";
 
 /**
  * A pretend vMix for tests: answers the same HTTP API as vMix (state XML and the functions the
@@ -24,7 +24,7 @@ export type MockVmix = {
   close: () => Promise<void>;
 };
 
-export async function startMockVmix(initial: Partial<FixtureState> = {}): Promise<MockVmix> {
+export async function startMockVmix(initial: Partial<FixtureState> = {}, listenOn = 0): Promise<MockVmix> {
   const state: FixtureState = { preview: 3, active: 1, overlays: [null, null, null, null], streaming: false, recording: false, fadeToBlack: false, ...initial };
   const calls: string[] = [];
   const numberOf = (input: string | null): number | null => {
@@ -34,6 +34,7 @@ export async function startMockVmix(initial: Partial<FixtureState> = {}): Promis
     const index = CHURCH_INPUTS.findIndex((_, i) => inputKey(i + 1) === input);
     return index >= 0 ? index + 1 : CHURCH_INPUTS.findIndex((item) => item.title === input) + 1 || null;
   };
+  const toggled = (list: number[] | undefined, input: number, on: boolean) => [...(list ?? []).filter((value) => value !== input), ...(on ? [input] : [])];
   const server: Server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
     const fn = url.searchParams.get("Function");
@@ -57,10 +58,19 @@ export async function startMockVmix(initial: Partial<FixtureState> = {}): Promis
     else if (fn === "StopRecording") state.recording = false;
     else if (fn === "StartExternal") state.external = true;
     else if (fn === "StopExternal") state.external = false;
+    else if (fn === "MasterAudioOn" || fn === "MasterAudioOff") state.masterMuted = fn === "MasterAudioOff";
+    else if ((fn === "AudioOn" || fn === "AudioOff") && input) state.mutedInputs = toggled(state.mutedInputs, input, fn === "AudioOff");
+    else if ((fn === "Play" || fn === "Pause") && input) state.pausedInputs = toggled(state.pausedInputs, input, fn === "Pause");
+    else if ((fn === "LoopOn" || fn === "LoopOff") && input) state.loopInputs = toggled(state.loopInputs, input, fn === "LoopOn");
+    else if (fn === "SelectIndex") state.track = Number(url.searchParams.get("Value"));
+    else if (fn === "NextItem") state.track = Math.min(TRACKS.length, (state.track ?? 1) + 1);
+    else if (fn === "PreviousItem") state.track = Math.max(1, (state.track ?? 1) - 1);
+    else if (fn === "SetVolume" && input) state.volumes = { ...state.volumes, [input]: Number(url.searchParams.get("Value")) };
+    else if (fn === "SetText") state.words = { "Headline.Text": "Walking in Faith", "Speaker.Text": "Pastor Ade", ...state.words, [url.searchParams.get("SelectedName") ?? ""]: url.searchParams.get("Value") ?? "" };
     else if (fn === "SnapshotInput" && input) {
       const path = url.searchParams.get("Value");
       if (path) writeFileSync(path, PICTURES[input % PICTURES.length]!);
-    } else if (fn === "NDISelectSourceByName" || fn === "Restart") {
+    } else if (/^(NDISelectSourceByName|Restart|(Next|Previous)Picture)$/.test(fn)) {
       // Nothing to change; the call is recorded.
     } else {
       response.writeHead(500);
@@ -70,7 +80,7 @@ export async function startMockVmix(initial: Partial<FixtureState> = {}): Promis
     response.writeHead(200);
     response.end();
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(listenOn, "127.0.0.1", resolve));
   const port = (server.address() as AddressInfo).port;
   return {
     url: `http://127.0.0.1:${port}`,

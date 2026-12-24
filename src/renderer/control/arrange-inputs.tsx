@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { AppState } from "../../shared/ipc";
-import { GROUP_LABELS, type InputGroup, type InputSetup } from "../../shared/vmix";
+import { GROUP_LABELS, MAX_NAME, type InputGroup, type InputSetup } from "../../shared/vmix";
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shared/ui";
 import { send } from "./common";
 
@@ -17,11 +17,9 @@ const GROUP_OPTIONS: { value: InputGroup; label: string }[] = [
 /** Name, group and hide each vMix input once; the Stream console uses this every Sunday. */
 export function ArrangeInputsDialog({ state, open, onOpenChange }: { state: AppState; open: boolean; onOpenChange: (open: boolean) => void }) {
   const [draft, setDraft] = useState<Record<string, InputSetup>>({});
-  const [url, setUrl] = useState(state.vmix.url);
 
   useEffect(() => {
     if (!open) return;
-    setUrl(state.vmix.url);
     // Start from what's shown now (saved choices, or the guesses), so saving keeps the guesses.
     setDraft(Object.fromEntries(state.vmix.inputs.map((input) => [input.key, {
       name: input.name,
@@ -35,7 +33,7 @@ export function ArrangeInputsDialog({ state, open, onOpenChange }: { state: AppS
 
   const save = () => {
     const inputs = { ...(state.settings.vmix?.inputs ?? {}), ...draft };
-    send({ type: "saveSettings", settings: { ...state.settings, vmix: { ...state.settings.vmix, enabled: true, url: url.trim() || state.vmix.url, inputs } } });
+    send({ type: "saveSettings", settings: { ...state.settings, vmix: { ...state.settings.vmix, enabled: true, url: state.vmix.url, inputs } } });
     toast.success("Inputs arranged");
     onOpenChange(false);
   };
@@ -67,7 +65,7 @@ export function ArrangeInputsDialog({ state, open, onOpenChange }: { state: AppS
                   <tr key={input.key} className={`border-t border-zinc-100 ${row.group === "hidden" ? "text-zinc-400" : ""}`}>
                     <td className="py-1.5 pr-2 tabular-nums text-zinc-500">{input.number}</td>
                     <td className="max-w-[220px] py-1.5 pr-2"><div className="truncate" title={input.title}>{input.title}</div><div className="text-[11px] text-zinc-500">{input.type}</div></td>
-                    <td className="py-1.5 pr-2"><Input className="h-8" aria-label={`Name for ${input.title}`} maxLength={60} value={row.name ?? ""} onChange={(event) => change(input.key, { name: event.target.value })} /></td>
+                    <td className="py-1.5 pr-2"><Input className="h-8" aria-label={`Name for ${input.title}`} maxLength={MAX_NAME} value={row.name ?? ""} onChange={(event) => change(input.key, { name: event.target.value })} /></td>
                     <td className="py-1.5 pr-2">
                       <Select value={row.group ?? "slides"} onValueChange={(group) => change(input.key, { group: group as InputGroup, ...(group === "ontop" && !row.channel ? { channel: 1 } : {}) })}>
                         <SelectTrigger className="h-8 w-[190px]" aria-label={`Group for ${input.title}`}><SelectValue /></SelectTrigger>
@@ -81,7 +79,7 @@ export function ArrangeInputsDialog({ state, open, onOpenChange }: { state: AppS
                           <SelectContent>{[1, 2, 3, 4].map((channel) => <SelectItem key={channel} value={String(channel)}>Channel {channel}</SelectItem>)}</SelectContent>
                         </Select>
                       ) : input.type.toLowerCase() === "ndi" ? (
-                        <Input className="h-8" aria-label={`NDI source for ${input.title}`} placeholder="e.g. MSI (EasyWorship - Live)" value={row.ndiSource ?? ""} onChange={(event) => change(input.key, { ndiSource: event.target.value })} />
+                        <Input className="h-8" maxLength={200} aria-label={`NDI source for ${input.title}`} placeholder="e.g. MSI (EasyWorship - Live)" value={row.ndiSource ?? ""} onChange={(event) => change(input.key, { ndiSource: event.target.value })} />
                       ) : null}
                     </td>
                   </tr>
@@ -94,9 +92,6 @@ export function ArrangeInputsDialog({ state, open, onOpenChange }: { state: AppS
           </p>
         </div>
         <footer className="flex flex-wrap items-end gap-3 border-t border-zinc-200 px-5 py-3">
-          <label className="grid gap-1 text-xs font-medium">vMix address
-            <Input className="h-8 w-[240px]" value={url} onChange={(event) => setUrl(event.target.value)} aria-label="vMix address" />
-          </label>
           <div className="flex-1" />
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button variant="default" onClick={save}>Save</Button>

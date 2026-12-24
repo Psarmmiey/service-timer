@@ -682,7 +682,7 @@ function ControlApp() {
               >
                 {key === "timer" ? "Timer" : "Stream"}
                 {key === "stream" && state.vmix.enabled && !state.vmix.connected ? <span className="ml-1 inline-block size-1.5 rounded-full bg-amber-500 align-middle" aria-label="vMix not connected" /> : null}
-                {key === "stream" && state.vmix.state?.streaming ? <span className="ml-1 inline-block size-1.5 rounded-full bg-red-600 align-middle" aria-label="On air" /> : null}
+                {key === "stream" && state.vmix.connected && state.vmix.state?.streaming ? <span className="ml-1 inline-block size-1.5 rounded-full bg-red-600 align-middle" aria-label="On air" /> : null}
               </button>
             ))}
           </div>

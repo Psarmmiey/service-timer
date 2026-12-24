@@ -510,3 +510,15 @@ vMix's web API sends no video, so the console plays vMix's virtual webcams inste
 ### Decision: skipping items during a service (29 Nov 2026)
 
 From Samuel: some items get skipped on the day. Each upcoming item has **Skip** (laptop and phone). A skipped item stays in the schedule, struck through and labelled Skipped, with **Bring back** while it is still ahead. Next, automatic advance, the stage's "Next" line and the phone pass over skipped items, and their minutes come off the projected finish; planned start times are unchanged. Skipping never changes the saved plan and never offers "Save to plan". Do next and Start now on a skipped item bring it back. Previous returns to the last item that actually ran, passing over skipped ones. Start now, when items lie in between, asks "do them later" (the earlier behaviour) or "skip them" (they are marked skipped and the order stays as it is). If everything after the current item is skipped, Next finishes the service and automatic advance waits. Reports list skipped items as skipped, with "Skipped X" and "Brought back X" in the timeline; a skip that was undone leaves no mark. "Remove from today" on the phone still exists for items that are not happening at all. On the laptop, Do next and Skip are always shown; Move up, Move down and Start now appear when pointing at or focusing the row, so item names have room.
+
+### Decision: finishing the Stream console (24 Dec 2026)
+
+From using it with the church's vMix 29. Preview and Live were capped at 860 px wide while half the window was empty; they now grow with the window, up to about half its height so the input cards stay in view. Their stills are taken larger to match.
+
+New controls: previous and next slide (PowerPoint, Photos), play, pause, restart, repeat, tracks and volume for videos and lists, on the cards as well as under the panes because music plays while a camera is live; the sound going out, with each input's sound; and the words in titles (SetText). vMix reports volume as amplitude, so it is converted to vMix's slider scale (fourth root) to match what vMix shows.
+
+Reading vMix: running versions put attributes on the streaming and recording elements, which the first parser missed, so On air and Recording never showed. Extra mixes are ignored, and overlay channels 5 to 8 are checked for stray inputs. Fix it takes off only the strays.
+
+When things go wrong: one missed read is ignored; after two the console stays on screen, dimmed and locked, with the last picture. Presses run in order, a double click on Take counts once, a press held up for four seconds is dropped, and any press that does nothing says why. The console warns when the stream stops without Stop being pressed here, or hasn't started 12 seconds after Go live.
+
+Opening vMix: Settings, Stream can open vMix with the Stream screen, once each time the app runs, by opening the chosen .vmix preset (or vMix itself). It never opens a second copy, and the console comes back to the front once vMix answers. Stream destinations, keys and quality stay in vMix, whose API has no way to set them. Pictures and opening need vMix on the same computer.

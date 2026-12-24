@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrange, callsFor, callUrl, cleanName, parseVmixXml, pickVideoDevice, strayOverlays, type VmixState } from "./vmix";
+import { arrange, callsFor, callUrl, cleanName, parseVmixXml, pickVideoDevice, strayOverlays, tidyVmixUrl, type VmixState } from "./vmix";
 import { inputKey, vmixXml } from "./vmix-fixture";
 
 const base = { preview: 6, active: 1, overlays: [17, null, null, null], streaming: true, recording: false, fadeToBlack: false };
@@ -9,10 +9,10 @@ describe("reading vMix", () => {
   it("reads inputs, preview, live, overlays and stream state", () => {
     const state = parse();
     expect(state.inputs).toHaveLength(18);
-    expect(state.inputs[0]).toEqual({ key: inputKey(1), number: 1, type: "Capture", title: "USB Capture HDMI", state: "Running" });
+    expect(state.inputs[0]).toMatchObject({ key: inputKey(1), number: 1, type: "Capture", title: "USB Capture HDMI", state: "Running" });
     expect(state.preview).toBe(6);
     expect(state.active).toBe(1);
-    expect(state.overlays).toEqual([17, null, null, null]);
+    expect(state.overlays).toEqual([17, null, null, null, null, null, null, null]);
     expect(state.streaming).toBe(true);
     expect(state.recording).toBe(false);
     expect(state.version).toBe("29.0.0.50");
@@ -23,6 +23,52 @@ describe("reading vMix", () => {
     expect(state.inputs.map((input) => input.title)).toEqual(["NewsHD.xaml", "LateNightNews"]);
     expect(state.overlays).toEqual([null, 1, null, null]);
     expect(state.active).toBe(2);
+  });
+});
+
+describe("reading vMix 24 and later", () => {
+  it("sees streaming and recording even though vMix puts attributes on them", () => {
+    const xml = (value: string) => `<vmix><version>29.0.0.50</version><inputs></inputs><recording duration="8" filename1="C:\\a.mp4">${value}</recording><streaming channel1="${value}" channel2="False">${value}</streaming></vmix>`;
+    expect(parseVmixXml(xml("True"))).toMatchObject({ streaming: true, recording: true });
+    expect(parseVmixXml(xml("False"))).toMatchObject({ streaming: false, recording: false });
+  });
+
+  it("follows the main mix, not the extra ones", () => {
+    const state = parseVmixXml('<vmix><inputs/><mix number="2"><preview>9</preview><active>8</active></mix><preview>1</preview><active>2</active></vmix>');
+    expect([state.preview, state.active]).toEqual([1, 2]);
+  });
+
+  it("reads sound, with volume as vMix's own slider shows it", () => {
+    const state = parseVmixXml(vmixXml({ ...base, masterMuted: true, mutedInputs: [10], volumes: { 10: 50 } }));
+    expect(state.master).toMatchObject({ muted: true, volume: 100, level: 0.2 });
+    expect(state.inputs[9]!.sound).toMatchObject({ muted: true, volume: 50 });
+    expect(state.inputs[16]!.sound).toBeUndefined();
+  });
+
+  it("reads tracks and title words", () => {
+    const state = parse();
+    expect(state.inputs[9]!.tracks).toEqual([
+      { name: "05 Day by Day", selected: true },
+      { name: "Sweet Hour of Prayer", selected: false },
+      { name: "07 It Is Well with My Soul", selected: false },
+    ]);
+    expect(state.inputs[11]!.texts).toEqual([{ name: "Headline.Text", value: "Walking in Faith" }, { name: "Speaker.Text", value: "Pastor Ade" }]);
+  });
+
+  it("reads accents and line breaks written as codes", () => {
+    const state = parseVmixXml('<vmix><inputs><input key="a" number="1" type="GT" title="Caf&#233; &amp;#233;"><text index="0" name="T.Text">One&#xA;Two</text></input></inputs></vmix>');
+    expect(state.inputs[0]).toMatchObject({ title: "Caf\u00e9 &#233;", texts: [{ name: "T.Text", value: "One\nTwo" }] });
+  });
+});
+
+describe("the vMix address", () => {
+  it("accepts what people type and refuses what can't work", () => {
+    expect(tidyVmixUrl("")).toBe("http://127.0.0.1:8088");
+    expect(tidyVmixUrl(" 192.168.1.20 ")).toBe("http://192.168.1.20:8088");
+    expect(tidyVmixUrl("192.168.1.20:9000/api")).toBe("http://192.168.1.20:9000");
+    expect(tidyVmixUrl("http://localhost:80")).toBe("http://localhost:80");
+    expect(tidyVmixUrl("ftp://x")).toBeNull();
+    expect(tidyVmixUrl("not an address")).toBeNull();
   });
 });
 
@@ -62,6 +108,16 @@ describe("arranging the church's inputs", () => {
     const state = parse({ overlays: [17, 1, null, 6] });
     expect(strayOverlays(state, arrange(state, {})).map((input) => input.title)).toEqual(["USB Capture HDMI", "Announcement"]);
   });
+
+  it("spots one on vMix's newer channels, and fixes it without touching the logo", () => {
+    const state = parse({ overlays: [17, null, null, null, null, 1] });
+    expect(callsFor({ type: "vmixFixStrays" }, state, arrange(state, {}))).toEqual([{ Function: "OverlayInput6Out" }]);
+  });
+
+  it("keeps long titles short enough for the settings file", () => {
+    const state = parseVmixXml(vmixXml(base, [{ type: "Video", title: "Very long video title ".repeat(6) }]));
+    expect(arrange(state, {})[0]!.name.length).toBeLessThanOrEqual(60);
+  });
 });
 
 describe("what each button sends", () => {
@@ -97,6 +153,32 @@ describe("what each button sends", () => {
     const withSource = arrange(state, { [inputKey(5)]: { ndiSource: "MSI (EasyWorship - Live)" } });
     expect(callsFor({ type: "vmixReconnect", key: inputKey(5) }, state, withSource)).toEqual([{ Function: "NDISelectSourceByName", Input: inputKey(5), Value: "MSI (EasyWorship - Live)" }]);
     expect(callsFor({ type: "vmixReconnect", key: inputKey(9) }, state, withSource)).toEqual([{ Function: "Restart", Input: inputKey(9) }]);
+  });
+
+  it("steps slides and tracks, and plays only what can play", () => {
+    expect(callsFor({ type: "vmixStep", key: inputKey(3), forward: true }, state, inputs)).toEqual([{ Function: "NextPicture", Input: inputKey(3) }]);
+    expect(callsFor({ type: "vmixStep", key: inputKey(10), forward: false }, state, inputs)).toEqual([{ Function: "PreviousItem", Input: inputKey(10) }]);
+    expect(callsFor({ type: "vmixStep", key: inputKey(1), forward: true }, state, inputs)).toEqual([]);
+    expect(callsFor({ type: "vmixTrack", key: inputKey(10), index: 2 }, state, inputs)).toEqual([{ Function: "SelectIndex", Input: inputKey(10), Value: "3" }]);
+    expect(callsFor({ type: "vmixTrack", key: inputKey(10), index: 3 }, state, inputs)).toEqual([]);
+    expect(callsFor({ type: "vmixPlay", key: inputKey(7), on: true }, state, inputs)).toEqual([{ Function: "Play", Input: inputKey(7) }]);
+    expect(callsFor({ type: "vmixPlay", key: inputKey(1), on: false }, state, inputs)).toEqual([]);
+  });
+
+  it("changes sound for one input or everything", () => {
+    expect(callsFor({ type: "vmixSound", on: false }, state, inputs)).toEqual([{ Function: "MasterAudioOff" }]);
+    expect(callsFor({ type: "vmixSound", key: inputKey(2), on: true }, state, inputs)).toEqual([{ Function: "AudioOn", Input: inputKey(2) }]);
+    expect(callsFor({ type: "vmixVolume", key: inputKey(10), volume: 40 }, state, inputs)).toEqual([{ Function: "SetVolume", Input: inputKey(10), Value: "40" }]);
+  });
+
+  it("sends only the words that changed", () => {
+    const texts = [{ name: "Headline.Text", value: "Grace" }, { name: "Speaker.Text", value: "Pastor Ade" }, { name: "Gone.Text", value: "x" }];
+    expect(callsFor({ type: "vmixWords", key: inputKey(12), texts }, state, inputs)).toEqual([{ Function: "SetText", Input: inputKey(12), SelectedName: "Headline.Text", Value: "Grace" }]);
+  });
+
+  it("lifts fade to black only when it is on", () => {
+    expect(callsFor({ type: "vmixLiftBlack" }, state, inputs)).toEqual([]);
+    expect(callsFor({ type: "vmixLiftBlack" }, { ...state, fadeToBlack: true }, inputs)).toEqual([{ Function: "FadeToBlack" }]);
   });
 
   it("builds vMix API addresses", () => {

@@ -3,6 +3,9 @@ import type { ArrangedInput, VmixCommand, VmixSettings, VmixState } from "./vmix
 import type { Period } from "./period-report";
 import type { Command, DerivedView, Plan } from "../engine";
 
+/** The stream ended without anyone pressing Stop here, or Go live didn't take. */
+export type StreamAlert = "stopped" | "notStarted";
+
 /** The Stream console's view of vMix, sent to the control window. */
 export type VmixStatus = {
   enabled: boolean;
@@ -16,6 +19,13 @@ export type VmixStatus = {
   strays: ArrangedInput[];
   /** key → when its picture last changed. */
   thumbs: Record<string, number>;
+  /** False when vMix is on another computer, where its snapshots can't be read. */
+  pictures: boolean;
+  /** Something a press couldn't do; at changes each time, so it is shown once. */
+  problem?: { text: string; at: number };
+  streamAlert?: StreamAlert;
+  /** Can this computer open vMix by itself? Where: the program found or chosen. */
+  launch: { possible: boolean; opening: boolean; problem?: string; program?: string };
 };
 
 /** The apps one installation can offer. Each computer chooses which it uses. */
@@ -105,6 +115,11 @@ export type TimerCommand =
   | { type: "skipAutoStartToday" }
   | { type: "newPhonePin" }
   | VmixCommand
+  | { type: "openVmix"; auto: boolean }
+  /** The file picker runs in the main process; paths never come from the window. */
+  | { type: "chooseVmixFile"; file: "preset" | "program" }
+  | { type: "clearVmixPreset" }
+  | { type: "dismissStreamAlert" }
   | { type: "exportReport"; id: string; format: "csv" | "pdf" | "print" }
   | { type: "deleteReport"; id: string }
   | { type: "exportPeriod"; period: Period; planName?: string; format: "csv" | "pdf" | "print" }

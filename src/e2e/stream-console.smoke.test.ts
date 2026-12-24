@@ -117,6 +117,97 @@ describe("stream console", () => {
     await until(() => vmix.state.recording);
   }, 30_000);
 
+  it("stops the stream from here, and says so when it stops by itself", async () => {
+    const stopHere = async () => {
+      await consoleArea().getByRole("region", { name: "Stream and recording" }).getByRole("button", { name: "Stop" }).first().click();
+      await control.getByRole("dialog").getByRole("button", { name: "Stop stream" }).click();
+      await until(() => !vmix.state.streaming);
+      await consoleArea().getByText("Not streaming").waitFor();
+    };
+    await stopHere();
+    expect(await consoleArea().getByText("The stream has stopped").count()).toBe(0);
+    vmix.state.streaming = true;
+    await consoleArea().getByText("On air").waitFor();
+    vmix.state.streaming = false;
+    await consoleArea().getByText("The stream has stopped").waitFor();
+    await consoleArea().getByRole("button", { name: "Go live again" }).click();
+    await until(() => vmix.state.streaming);
+    await consoleArea().getByText("The stream has stopped").waitFor({ state: "detached" });
+  }, 30_000);
+
+  it("steps slides under Preview and on the card", async () => {
+    await consoleArea().getByLabel("Inputs").getByRole("button", { name: "Preview Announcement Church" }).click();
+    await consoleArea().getByRole("group", { name: "Preview controls" }).getByRole("button", { name: "Next slide" }).click();
+    await until(() => vmix.calls.includes(`NextPicture:${inputKey(3)}`));
+    await consoleArea().getByRole("button", { name: "Previous slide of RCCG Stirling" }).click();
+    await until(() => vmix.calls.includes(`PreviousPicture:${inputKey(18)}`));
+  }, 30_000);
+
+  it("plays music in the background without touching the picture", async () => {
+    const before = [vmix.state.active, vmix.state.preview];
+    vmix.state.mutedInputs = [10];
+    await consoleArea().getByRole("button", { name: /^Open player for 05 Day by Day/ }).click();
+    const dialog = control.getByRole("dialog");
+    await dialog.getByText("nobody can hear it").waitFor();
+    if (shots) await control.screenshot({ path: join(shots, "stream-player.png") });
+    await dialog.getByRole("button", { name: /^Sound from/ }).click();
+    await until(() => !vmix.state.mutedInputs?.includes(10));
+    await dialog.getByRole("button", { name: /07 It Is Well/ }).click();
+    await until(() => vmix.state.track === 3);
+    await dialog.getByRole("button", { name: "Repeat" }).click();
+    await until(() => vmix.state.loopInputs?.includes(10) === true);
+    await dialog.getByRole("slider").fill("40");
+    await until(() => vmix.state.volumes?.[10] === 40);
+    await dialog.getByRole("button", { name: "Pause" }).click();
+    await until(() => vmix.state.pausedInputs?.includes(10) === true);
+    await dialog.getByRole("button", { name: "Done" }).click();
+    expect([vmix.state.active, vmix.state.preview]).toEqual(before);
+  }, 30_000);
+
+  it("warns when all sound is off and switches it on", async () => {
+    vmix.state.masterMuted = true;
+    await consoleArea().getByRole("button", { name: "Turn sound on" }).click();
+    await until(() => vmix.state.masterMuted === false);
+    await consoleArea().getByRole("button", { name: "Turn sound on" }).waitFor({ state: "detached" });
+    await consoleArea().getByRole("region", { name: "Sound" }).getByRole("button", { name: "Inputs" }).click();
+    // The microphone is hidden from the cards but still needs a sound switch.
+    await control.getByRole("dialog").getByRole("button", { name: /Sound from Offline - Audio Microphone/ }).waitFor();
+    if (shots) await control.screenshot({ path: join(shots, "stream-sound.png") });
+    await control.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+  }, 30_000);
+
+  it("changes the words on the sermon title", async () => {
+    await consoleArea().getByRole("button", { name: "Change the words on Sermon Title Overlay" }).click();
+    const dialog = control.getByRole("dialog");
+    await dialog.getByLabel("Headline").fill("Grace & truth");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await until(() => vmix.state.words?.["Headline.Text"] === "Grace & truth");
+  }, 30_000);
+
+  it("uses the window for Preview and Live, keeping the cards in view", async () => {
+    for (const size of [{ width: 1366, height: 720 }, { width: 1920, height: 1010 }]) {
+      await control.setViewportSize(size);
+      await control.waitForTimeout(300);
+      const live = (await consoleArea().locator("figure").nth(1).boundingBox())!;
+      const cards = (await consoleArea().getByLabel("Inputs").boundingBox())!;
+      expect(live.width).toBeGreaterThan(size.width * 0.3);
+      expect(size.height - cards.y).toBeGreaterThan(170);
+      if (shots) await control.screenshot({ path: join(shots, `stream-${size.width}.png`) });
+    }
+    if (shots) {
+      await control.emulateMedia({ colorScheme: "dark" });
+      await control.waitForTimeout(300);
+      await control.screenshot({ path: join(shots, "stream-dark.png") });
+      await control.emulateMedia({ colorScheme: "light" });
+    }
+    await control.setViewportSize({ width: 1366, height: 720 });
+  }, 30_000);
+
+  it("explains a press it can't do", async () => {
+    await consoleArea().getByLabel("Inputs").getByRole("button", { name: "Reconnect Announcement", exact: true }).click();
+    await control.getByText("Add the NDI source name for Announcement").waitFor();
+  }, 30_000);
+
   it("arranges inputs: plain names and the NDI source to reconnect", async () => {
     await consoleArea().getByRole("button", { name: "Arrange inputs" }).click();
     const dialog = control.getByRole("dialog");
@@ -166,4 +257,52 @@ describe("stream console", () => {
     await expect.poll(() => kind("live"), { timeout: 5_000 }).toBe("Still");
     expect(await control.getByLabel("Live video").count()).toBe(0);
   }, 60_000);
+
+  it("keeps the console on screen when vMix drops out, and carries on when it returns", async () => {
+    const port = Number(new URL(vmix.url).port);
+    const state = vmix.state;
+    await vmix.close();
+    await control.getByText("Lost touch with vMix").waitFor({ timeout: 10_000 });
+    expect(await consoleArea().getByLabel("Inputs").getByRole("button", { name: /^Preview / }).count()).toBeGreaterThan(5);
+    if (shots) await control.screenshot({ path: join(shots, "stream-lost.png") });
+    vmix = await startMockVmix(state, port);
+    await control.getByText("Lost touch with vMix").waitFor({ state: "detached", timeout: 10_000 });
+  }, 30_000);
+});
+
+describe("opening vMix by itself", () => {
+  it("opens vMix with the Stream screen and connects when it's ready", async () => {
+    // Borrow a free port, then let go of it: vMix isn't running yet.
+    const placeholder = await startMockVmix();
+    const port = Number(new URL(placeholder.url).port);
+    await placeholder.close();
+    const userData = await mkdtemp(join(tmpdir(), "service-timer-e2e-"));
+    const launch = async () => {
+      app = await electron.launch({ args: ["."], env: { ...process.env, NODE_ENV: "test", SERVICE_TIMER_E2E_FAKE_VMIX_LAUNCH: "1", SERVICE_TIMER_USER_DATA: userData } });
+      control = await findWindow('header');
+    };
+    await launch();
+    await control.getByRole("button", { name: "Settings" }).click();
+    const sections = control.getByRole("navigation", { name: "Settings sections" });
+    await sections.getByRole("button", { name: "Apps" }).click();
+    await control.getByRole("switch", { name: "Use Stream on this computer" }).click();
+    await control.getByRole("combobox", { name: "Open with" }).click();
+    await control.getByRole("option", { name: "Stream" }).click();
+    await sections.getByRole("button", { name: "Stream" }).click();
+    await control.getByRole("textbox", { name: "vMix address" }).fill(`127.0.0.1:${port}`);
+    await control.getByRole("button", { name: "Save" }).click();
+    await expect.poll(() => control.getByRole("textbox", { name: "vMix address" }).inputValue()).toBe(`http://127.0.0.1:${port}`);
+    await control.getByRole("switch", { name: "Open vMix automatically" }).click();
+    if (shots) await control.screenshot({ path: join(shots, "stream-settings.png") });
+    await control.waitForTimeout(500);
+    await app.close();
+
+    await launch();
+    await control.getByText("Opening vMix. This screen connects by itself").waitFor({ timeout: 10_000 });
+    if (shots) await control.screenshot({ path: join(shots, "stream-opening.png") });
+    const opened = await startMockVmix({}, port);
+    await consoleArea().getByLabel("Inputs").waitFor({ timeout: 10_000 });
+    await app.close();
+    await opened.close();
+  }, 90_000);
 });
