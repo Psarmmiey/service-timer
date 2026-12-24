@@ -181,6 +181,7 @@ function isTimerCommand(value: unknown): value is TimerCommand {
     case "setMessageFlash":
       return typeof value.flash === "boolean";
     case "skipAutoStartToday":
+      return true;
     case "vmixPreview":
     case "vmixReconnect":
       return typeof value.key === "string";
