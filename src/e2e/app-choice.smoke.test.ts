@@ -31,7 +31,7 @@ const stageVisible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.get
 const menuLabels = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items.map((item) => item.label) ?? []);
 const openApps = async () => {
   await control.getByRole("button", { name: "Settings" }).click();
-  await control.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Apps" }).click();
+  await control.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Apps", exact: true }).click();
 };
 
 describe("choosing apps on a computer", () => {
@@ -68,7 +68,7 @@ describe("choosing apps on a computer", () => {
     const sections = control.getByRole("navigation", { name: "Settings sections" });
     expect(await sections.getByRole("button", { name: "Stage display" }).count()).toBe(0);
     // The last app can't be switched off.
-    await sections.getByRole("button", { name: "Apps" }).click();
+    await sections.getByRole("button", { name: "Apps", exact: true }).click();
     expect(await control.getByRole("switch", { name: "Use Stream on this computer" }).isDisabled()).toBe(true);
     await control.getByRole("switch", { name: "Use the Timer on this computer" }).click();
     await control.keyboard.press("Escape");

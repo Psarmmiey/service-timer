@@ -73,6 +73,8 @@ export type Settings = {
   overtimeSign?: "plus" | "minus";
   /** Serve the phone control page on the local network (FR-22). Default off. */
   phoneControl?: boolean;
+  /** Let linked apps follow the timer, read-only. Default off. The apps themselves are in linked-apps.json. */
+  linkedApps?: boolean;
   /** 4-digit PIN for phone control. */
   phonePin?: string;
 };
@@ -99,6 +101,28 @@ export type WebControlStatus = {
   /** Signed-in phones, connected ones first. */
   phones?: PhoneInfo[];
   error?: string;
+};
+
+/** What the laptop sees about each linked app. Never includes its key or the key's hash. */
+export type LinkedAppInfo = {
+  id: string;
+  app: string;
+  /** The computer it runs on, as the app gave it. */
+  name: string;
+  address: string;
+  connected: boolean;
+  linkedAt: number;
+  lastSeenAt: number;
+};
+
+export type LinkStatus = {
+  running: boolean;
+  urls: string[];
+  error?: string;
+  /** The six-digit code for linking one app, while it can be used. */
+  code?: string;
+  codeExpiresAt?: number;
+  apps: LinkedAppInfo[];
 };
 
 export type UpdateStatus = {
@@ -133,6 +157,9 @@ export type TimerCommand =
   | { type: "exportPeriod"; period: Period; planName?: string; format: "csv" | "pdf" | "print" }
   /** Sign one phone out; with newPin, also change the PIN so it can't sign straight back in. */
   | { type: "disconnectPhone"; id: string; newPin?: boolean }
+  | { type: "newLinkCode" }
+  | { type: "cancelLinkCode" }
+  | { type: "removeLinkedApp"; id: string }
   | { type: "restartToUpdate" };
 
 export type DisplayOption = {
@@ -162,6 +189,7 @@ export type AppState = {
   /** Open the walkthrough automatically (first run only). */
   showWalkthrough: boolean;
   web: WebControlStatus;
+  links: LinkStatus;
   /** Past services, newest first. */
   reports: ReportListEntry[];
   vmix: VmixStatus;

@@ -87,7 +87,7 @@ export function actionLabel(command: Record<string, unknown>): string {
   }
 }
 
-function cleanName(value: unknown): string | null {
+export function cleanName(value: unknown): string | null {
   if (typeof value !== "string") return null;
   // eslint-disable-next-line no-control-regex
   const name = value.replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim().slice(0, NAME_MAX);
@@ -99,6 +99,10 @@ export type WebControlOptions = {
   /** Apply a phone command. Returns false if it was rejected. */
   onCommand: (command: Record<string, unknown>) => boolean;
   getPin: () => string;
+  /** False while the server runs only for linked apps; everything for phones is then 404. */
+  phonesOn?: () => boolean;
+  /** Answers everything under /api/link/. Without it, those paths are 404. */
+  handleLink?: (request: IncomingMessage, response: ServerResponse, path: string) => Promise<void>;
   /** Called whenever a phone signs in, connects, disconnects or does something. */
   onClientsChanged?: (count: number) => void;
 };
@@ -108,6 +112,8 @@ export type WebControl = {
   stop: () => Promise<void>;
   broadcast: () => void;
   signOutAll: () => void;
+  /** Phone control was switched off, but the server stays up for linked apps. */
+  endPhones: () => void;
   /** Sign one phone out and close its connection. Returns false if it wasn't found. */
   disconnect: (id: string) => boolean;
   phones: () => PhoneInfo[];
@@ -144,7 +150,7 @@ function readCookie(request: IncomingMessage, name: string): string | undefined 
   return undefined;
 }
 
-function readJson(request: IncomingMessage): Promise<Record<string, unknown> | null> {
+export function readJson(request: IncomingMessage): Promise<Record<string, unknown> | null> {
   return new Promise((resolve) => {
     let size = 0;
     const chunks: Buffer[] = [];
@@ -169,7 +175,7 @@ function readJson(request: IncomingMessage): Promise<Record<string, unknown> | n
   });
 }
 
-function send(response: ServerResponse, status: number, body?: unknown, headers: Record<string, string> = {}) {
+export function send(response: ServerResponse, status: number, body?: unknown, headers: Record<string, string> = {}) {
   response.writeHead(status, { "Cache-Control": "no-store", ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers });
   response.end(body === undefined ? undefined : JSON.stringify(body));
 }
@@ -188,6 +194,8 @@ export function createWebControl(options: WebControlOptions): WebControl {
     return token ? sessions.get(token) : undefined;
   };
 
+  const phonesOn = () => options.phonesOn?.() ?? true;
+
   const notifyClients = () => options.onClientsChanged?.(streams.size);
 
   const endStream = (stream: ServerResponse, reason?: string) => {
@@ -199,6 +207,15 @@ export function createWebControl(options: WebControlOptions): WebControl {
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const url = new URL(request.url ?? "/", "http://localhost");
     const method = request.method ?? "GET";
+
+    if (url.pathname.startsWith("/api/link/") && options.handleLink) {
+      await options.handleLink(request, response, url.pathname);
+      return;
+    }
+    if (url.pathname.startsWith("/api/link/") || !phonesOn()) {
+      send(response, 404, { error: "Not found" });
+      return;
+    }
 
     if (method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
       response.writeHead(200, {
@@ -234,6 +251,10 @@ export function createWebControl(options: WebControlOptions): WebControl {
         return;
       }
       const body = await readJson(request);
+      if (!phonesOn()) {
+        send(response, 404, { error: "Not found" });
+        return;
+      }
       if (!body || !samePin(body.pin, options.getPin())) {
         attempts.set(ip, { ...current, count: current.count + 1 });
         send(response, 401, { error: "That PIN isn't right." });
@@ -297,6 +318,10 @@ export function createWebControl(options: WebControlOptions): WebControl {
 
     if (method === "POST" && url.pathname === "/api/command") {
       const body = await readJson(request);
+      if (!phonesOn()) {
+        send(response, 404, { error: "Not found" });
+        return;
+      }
       if (!body || typeof body.type !== "string" || !PHONE_COMMANDS.has(body.type)) {
         send(response, 403, { error: "Not allowed from a phone." });
         return;
@@ -378,6 +403,10 @@ export function createWebControl(options: WebControlOptions): WebControl {
     signOutAll: () => {
       sessions.clear();
       closeStreams("pin-changed");
+    },
+    endPhones: () => {
+      sessions.clear();
+      closeStreams();
     },
     disconnect: (id) => {
       const session = [...sessions.values()].find((candidate) => candidate.id === id);

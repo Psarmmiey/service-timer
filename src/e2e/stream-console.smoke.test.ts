@@ -54,7 +54,7 @@ describe("stream console", () => {
     // Stream is off until a computer switches it on.
     expect(await control.getByRole("tab", { name: "Stream" }).count()).toBe(0);
     await control.getByRole("button", { name: "Settings" }).click();
-    await control.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Apps" }).click();
+    await control.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Apps", exact: true }).click();
     await control.getByRole("switch", { name: "Use Stream on this computer" }).click();
     await control.keyboard.press("Escape");
     await control.getByRole("tab", { name: "Stream" }).click();
@@ -284,7 +284,7 @@ describe("opening vMix by itself", () => {
     await launch();
     await control.getByRole("button", { name: "Settings" }).click();
     const sections = control.getByRole("navigation", { name: "Settings sections" });
-    await sections.getByRole("button", { name: "Apps" }).click();
+    await sections.getByRole("button", { name: "Apps", exact: true }).click();
     await control.getByRole("switch", { name: "Use Stream on this computer" }).click();
     await control.getByRole("combobox", { name: "Open with" }).click();
     await control.getByRole("option", { name: "Stream" }).click();

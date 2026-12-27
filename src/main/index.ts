@@ -9,7 +9,7 @@ import { applyMessageRules, createIdleState, createWaitingState, derive, isLive,
 import { chooseTodaysPlan, localDateString, planStartMs } from "../engine/schedule";
 import { chooseStagePlacement, type DisplayInfo, type StagePlacement } from "./display-selection";
 import { createJsonStore, type JsonStore } from "./storage";
-import type { AppState, DisplayStatus, MenuAction, Settings, TimerCommand, UpdateStatus, VmixStatus, WebControlStatus } from "../shared/ipc";
+import type { AppState, DisplayStatus, LinkStatus, MenuAction, Settings, TimerCommand, UpdateStatus, VmixStatus, WebControlStatus } from "../shared/ipc";
 import { menuTemplate } from "./menu";
 import { createNdiMonitor } from "./ndi-monitor";
 import { isMonitorSettings, type MonitorStatus } from "../shared/monitor";
@@ -21,6 +21,7 @@ import { observe, type Cause } from "./service-recorder";
 import { listEntry, summarise, toCsv, toHtml, type ReportListEntry, type ServiceRecord } from "../shared/report";
 import { periodCsv, periodHtml, periodRange, summarisePeriod, type Period } from "../shared/period-report";
 import type { Command } from "../engine";
+import { createLinkedApps, linkSnapshot } from "./linked-apps";
 import { createWebControl, DEFAULT_PHONE_PORT, lanAddresses, newPin } from "./web-control";
 import { canCheckForUpdates, canInstallUpdate, UPDATE_CHECK_INTERVAL_MS, UPDATE_RETRY_MS } from "./update-policy";
 
@@ -111,6 +112,7 @@ function isSettings(value: unknown): value is Settings {
     && (value.chime === undefined || value.chime === "off" || value.chime === "time-up" || value.chime === "warning-and-time-up")
     && (value.overtimeSign === undefined || value.overtimeSign === "plus" || value.overtimeSign === "minus")
     && (value.phoneControl === undefined || typeof value.phoneControl === "boolean")
+    && (value.linkedApps === undefined || typeof value.linkedApps === "boolean")
     && (value.phonePin === undefined || (typeof value.phonePin === "string" && /^\d{4}$/.test(value.phonePin)));
 }
 
@@ -244,6 +246,10 @@ function isTimerCommand(value: unknown): value is TimerCommand {
         && (value.format === "csv" || value.format === "pdf" || value.format === "print");
     case "disconnectPhone":
       return typeof value.id === "string" && value.id.length <= 32 && (value.newPin === undefined || typeof value.newPin === "boolean");
+    case "removeLinkedApp":
+      return typeof value.id === "string" && value.id.length <= 32;
+    case "newLinkCode":
+    case "cancelLinkCode":
     case "newPhonePin":
     case "identifyDisplays":
       return true;
@@ -287,8 +293,10 @@ let settings: Settings = {
   chime: "time-up",
   overtimeSign: "plus",
   phoneControl: false,
+  linkedApps: false,
 };
 let webStatus: WebControlStatus = { enabled: false, running: false, urls: [], clients: 0 };
+let linkServer: Pick<LinkStatus, "running" | "urls" | "error"> = { running: false, urls: [] };
 let lastWebBroadcast = 0;
 /** Local date on which the operator turned auto-start off ("Turn off auto-start today"). */
 let autoStartSkippedOn: string | null = null;
@@ -364,6 +372,7 @@ function toAppState(now: number): AppState {
     vmix: vmixStatus(),
     monitor: { ...ndiMonitor.status(), showing: monitorShowing },
     web: { ...webStatus, pin: settings.phoneControl ? settings.phonePin : undefined, phones: webStatus.running ? webControl.phones() : [] },
+    links: { ...linkServer, ...linkedApps.status() },
   };
 }
 
@@ -409,7 +418,19 @@ function phoneSnapshot(now = Date.now()) {
   };
 }
 
+const phonesOn = () => Boolean(settings.phoneControl) && timerOn();
+const linksOn = () => Boolean(settings.linkedApps) && timerOn();
+
+const linkedApps = createLinkedApps({
+  isOn: linksOn,
+  getSnapshot: () => linkSnapshot(state, currentPlan, Date.now()),
+  save: (file) => store?.write("linked-apps.json", file),
+  onChange: () => broadcastState(),
+});
+
 const webControl = createWebControl({
+  phonesOn,
+  handleLink: linkedApps.handle,
   getSnapshot: () => phoneSnapshot(),
   getPin: () => settings.phonePin ?? "",
   onCommand: (command) => {
@@ -423,15 +444,29 @@ const webControl = createWebControl({
   },
 });
 
-/** Start or stop phone control to match the setting (FR-22). */
-async function syncWebControl(): Promise<void> {
-  if (!settings.phoneControl || !timerOn() || (process.env.NODE_ENV === "test" && process.env.SERVICE_TIMER_E2E_WEB !== "1")) {
+let webSync = Promise.resolve();
+
+/**
+ * Start or stop the web server to match the settings: it runs for phone control (FR-22),
+ * linked apps or both. One at a time, or two quick switches could open two servers.
+ */
+function syncWebControl(): Promise<void> {
+  webSync = webSync.then(applyWebSettings).catch((error: unknown) => console.error("Web server failed", error));
+  return webSync;
+}
+
+async function applyWebSettings(): Promise<void> {
+  if (!phonesOn()) webControl.endPhones();
+  if (!linksOn()) linkedApps.disconnectAll();
+  const off = { running: false, urls: [] };
+  if (!(phonesOn() || linksOn()) || (process.env.NODE_ENV === "test" && process.env.SERVICE_TIMER_E2E_WEB !== "1")) {
     await webControl.stop();
-    webStatus = { enabled: Boolean(settings.phoneControl), running: false, urls: [], clients: 0 };
+    webStatus = { ...off, enabled: Boolean(settings.phoneControl), clients: 0 };
+    linkServer = off;
     broadcastState();
     return;
   }
-  if (!settings.phonePin) {
+  if (phonesOn() && !settings.phonePin) {
     settings = { ...settings, phonePin: newPin() };
     store?.write("settings.json", settings);
   }
@@ -439,16 +474,15 @@ async function syncWebControl(): Promise<void> {
     const port = await webControl.start(DEFAULT_PHONE_PORT);
     const urls = lanAddresses().map((address) => `http://${address}:${port}`);
     const qrSvg = urls[0] ? await QRCode.toString(urls[0], { type: "svg", margin: 1, errorCorrectionLevel: "M" }) : undefined;
-    webStatus = {
-      enabled: true,
-      running: true,
-      urls,
-      qrSvg,
-      clients: webControl.clientCount(),
-      error: urls.length ? undefined : "This laptop isn't on a Wi-Fi or wired network, so phones can't reach it.",
-    };
+    const noNetwork = (who: string) => (urls.length ? undefined : `This laptop isn't on a Wi-Fi or wired network, so ${who} can't reach it.`);
+    webStatus = phonesOn()
+      ? { enabled: true, running: true, urls, qrSvg, clients: webControl.clientCount(), error: noNetwork("phones") }
+      : { ...off, enabled: Boolean(settings.phoneControl), clients: 0 };
+    linkServer = linksOn() ? { running: true, urls, error: noNetwork("other apps") } : off;
   } catch (error) {
-    webStatus = { enabled: true, running: false, urls: [], clients: 0, error: `Phone control couldn't start: ${(error as Error).message}` };
+    const reason = (error as Error).message;
+    webStatus = { ...off, enabled: Boolean(settings.phoneControl), clients: 0, error: phonesOn() ? `Phone control couldn't start: ${reason}` : undefined };
+    linkServer = { ...off, error: linksOn() ? `Linked apps couldn't start: ${reason}` : undefined };
   }
   broadcastState();
 }
@@ -872,6 +906,8 @@ function broadcastState(now = Date.now()): void {
     lastWebBroadcast = now;
     webControl.broadcast();
   }
+  // Linked apps are told of every change at once, and otherwise by their own heartbeat.
+  linkedApps.publish();
 }
 
 function persistRunState(): void {
@@ -1274,7 +1310,8 @@ function handleCommand(payload: unknown): void {
         armForToday(now);
       }
     } else if (payload.type === "saveSettings") {
-      const phoneWasOn = Boolean(settings.phoneControl) && timerOn();
+      const phoneWasOn = phonesOn();
+      const linksWereOn = linksOn();
       const timerWasOn = timerOn();
       const vmixUrlBefore = vmixSettings().url;
       // The PIN and the files that open vMix are managed here, not by the control window.
@@ -1289,9 +1326,15 @@ function handleCommand(payload: unknown): void {
       app.setLoginItemSettings({ openAtLogin: settings.openAtLogin });
       store?.write("settings.json", settings);
       updatePlacement();
-      if (phoneWasOn !== (Boolean(settings.phoneControl) && timerOn())) void syncWebControl();
+      if (phoneWasOn !== phonesOn() || linksWereOn !== linksOn()) void syncWebControl();
       // Switching the timer on or off for this computer: re-arm today (never mid-service).
       if (timerWasOn !== timerOn() && !isLive(state)) armForToday(now);
+    } else if (payload.type === "newLinkCode") {
+      linkedApps.newCode();
+    } else if (payload.type === "cancelLinkCode") {
+      linkedApps.cancelCode();
+    } else if (payload.type === "removeLinkedApp") {
+      linkedApps.remove(payload.id);
     } else if (payload.type === "newPhonePin") {
       settings = { ...settings, phonePin: newPin() };
       store?.write("settings.json", settings);
@@ -1384,6 +1427,7 @@ function loadPersistentData(): void {
   const savedSettings = store.read<Partial<Settings> | null>("settings.json", null);
   const merged = { ...settings, ...(savedSettings ?? {}) };
   if (isSettings(merged)) settings = merged;
+  linkedApps.load(store.read<unknown>("linked-apps.json", null));
   app.setLoginItemSettings({ openAtLogin: settings.openAtLogin });
 
   const now = Date.now();
@@ -1444,6 +1488,7 @@ if (!singleInstanceLock) {
 }
 
 app.on("window-all-closed", () => {
+  linkedApps.disconnectAll();
   void webControl.stop();
   if (tickTimer) clearInterval(tickTimer);
   if (hotPlugTimer) clearTimeout(hotPlugTimer);
