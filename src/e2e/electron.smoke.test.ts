@@ -188,4 +188,31 @@ describe("electron milestone 3 UI", () => {
       expect(bounds.height).toBeGreaterThanOrEqual(size.height * 0.45);
     }
   }, 30_000);
+
+  it("can show the timer on no screen, and bring it back, without stopping it", async () => {
+    const stageVisible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes("stage.html"))!.isVisible());
+    const choose = async (option: string) => {
+      await controlWindow.getByRole("combobox", { name: "Stage screen" }).click();
+      await controlWindow.getByRole("option", { name: option }).click();
+    };
+    expect(await stageVisible()).toBe(true);
+    await controlWindow.getByRole("button", { name: "Settings" }).click();
+    await controlWindow.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Stage display" }).click();
+    await choose("No screen");
+    await expect.poll(stageVisible).toBe(false);
+    if (process.env.STAGE_OFF_SCREENSHOT) await controlWindow.screenshot({ path: `${process.env.STAGE_OFF_SCREENSHOT}-settings.png` });
+    await controlWindow.keyboard.press("Escape");
+    await controlWindow.getByText("Preview only · stage screen off").waitFor();
+    await controlWindow.getByRole("button", { name: "Pause", exact: true }).waitFor();
+    if (process.env.STAGE_OFF_SCREENSHOT) await controlWindow.screenshot({ path: `${process.env.STAGE_OFF_SCREENSHOT}.png` });
+    // Plugging a screen in must not bring it back.
+    await app.evaluate(({ screen }) => { screen.emit("display-added"); });
+    await controlWindow.waitForTimeout(500);
+    expect(await stageVisible()).toBe(false);
+
+    await controlWindow.getByRole("button", { name: "Stage screen off" }).click();
+    await choose("Automatic");
+    await expect.poll(stageVisible).toBe(true);
+    await controlWindow.keyboard.press("Escape");
+  }, 30_000);
 });

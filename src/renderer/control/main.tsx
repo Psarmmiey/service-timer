@@ -10,6 +10,7 @@ import {
   HelpCircle,
   MonitorPlay,
   Smartphone,
+  MonitorOff,
   Pause,
   Play,
   Plus,
@@ -703,6 +704,11 @@ function ControlApp() {
             <Badge className={status.className}>{status.label}</Badge>
             {live ? <Badge className={behind ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300" : ""}>{formatBehindAhead(view.behindAheadMs)}</Badge> : null}
             {view.blackout ? <Badge className="border-red-700 bg-red-700 text-[#fff]"><EyeOff className="mr-1 size-3" /> Stage blacked out</Badge> : null}
+            {state.display.mode === "off" ? (
+              <Button variant="outline" size="sm" className="h-6 rounded-full px-2 text-xs font-medium" title="Choose a screen in Settings" onClick={() => openSettings("stage")}>
+                <MonitorOff className="size-3" /> Stage screen off
+              </Button>
+            ) : null}
             {state.web.running && state.web.clients > 0 ? (
               <Button
                 variant="outline"
@@ -756,7 +762,7 @@ function ControlApp() {
             <div className="flex min-h-0 flex-1 gap-3">
               <div className="flex min-w-0 flex-1 flex-col">
                 <div className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-widest text-zinc-500">
-                  <span>{state.display.mode === "stage-window" ? "On stage now" : "Stage preview · no second screen"}</span>
+                  <span>{state.display.mode === "stage-window" ? "On stage now" : state.display.mode === "off" ? "Preview only · stage screen off" : "Stage preview · no second screen"}</span>
                   {view.blackout ? <span className="text-zinc-950">Blacked out</span> : null}
                 </div>
                 <div className="min-h-0 flex-1 [container-type:size]">

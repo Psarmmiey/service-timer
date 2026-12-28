@@ -85,6 +85,7 @@ function isVmixSettings(value: unknown): value is VmixSettings {
 function isSettings(value: unknown): value is Settings {
   if (!isRecord(value)) return false;
   return (value.stageDisplayId === undefined || isInteger(value.stageDisplayId))
+    && (value.stageOff === undefined || typeof value.stageOff === "boolean")
     && (value.timeUpStyle === "whole-screen" || value.timeUpStyle === "digits")
     && typeof value.pulse === "boolean"
     && typeof value.openAtLogin === "boolean"
@@ -344,6 +345,10 @@ function getDisplayStatus(): DisplayStatus {
     isPrimary: display.isPrimary,
     label: `Screen ${index + 1} · ${display.bounds.width}×${display.bounds.height}${display.isPrimary ? " (this laptop)" : ""}`,
   }));
+  if (settings.stageOff) {
+    const bounds = placement?.bounds;
+    return { mode: "off", aspectRatio: bounds?.height ? bounds.width / bounds.height : 16 / 9, displays };
+  }
   if (!placement || placement.mode === "single-monitor") {
     return { mode: "single-monitor", banner: STAGE_BANNER, aspectRatio: 16 / 9, displays };
   }
@@ -497,6 +502,8 @@ let vmixVideoPlaying = { live: false, preview: false };
 
 /** Apps this computer uses. The timer is on unless switched off; the others are off unless switched on. */
 const timerOn = () => settings.apps?.timer !== false;
+/** The stage timer has a screen to itself: the timer is used, not switched off for screens, and one is connected. */
+const stageShown = () => timerOn() && !settings.stageOff && placement?.mode === "stage-window";
 const streamOn = () => settings.apps?.stream === true;
 const monitorOn = () => settings.apps?.monitor === true;
 const vmixSettings = () => settings.vmix ?? DEFAULT_VMIX;
@@ -626,7 +633,7 @@ function showFeed(source: string | undefined, displayId: number): void {
   const display = getDisplaySnapshot().find((candidate) => candidate.id === displayId);
   if (!display || !monitorOn()) return;
   // The stage timer always wins its own screen.
-  if (timerOn() && placement?.mode === "stage-window" && placement.activeDisplayId === displayId) return;
+  if (stageShown() && placement?.activeDisplayId === displayId) return;
   closeFeed();
   monitorShowing = { source, displayId };
   const window = new BrowserWindow({
@@ -975,7 +982,11 @@ function focusControlWindow(): void {
 
 function applyStageWindowMode(targetWindow: BrowserWindow): void {
   // No stage screen on a computer that doesn't use the timer (it might be feeding vMix outputs).
-  if (!timerOn() || !placement || placement.mode === "single-monitor" || !placement.bounds) {
+  if (!stageShown() || !placement?.bounds) {
+    if (process.platform === "darwin" && targetWindow.isSimpleFullScreen()) {
+      targetWindow.setSimpleFullScreen(false);
+      void app.dock?.show();
+    }
     targetWindow.hide();
     return;
   }
@@ -1009,7 +1020,7 @@ function applyStageWindowMode(targetWindow: BrowserWindow): void {
 function updatePlacement(): void {
   const displays = getDisplaySnapshot();
   placement = chooseStagePlacement(displays, settings.stageDisplayId ?? placement?.preferredDisplayId);
-  const onStage = timerOn() && placement.mode === "stage-window" && placement.activeDisplayId === monitorShowing?.displayId;
+  const onStage = stageShown() && placement.activeDisplayId === monitorShowing?.displayId;
   if (monitorShowing && (onStage || !displays.some((display) => display.id === monitorShowing?.displayId))) closeFeed();
   if (!stageWindow) return;
   applyStageWindowMode(stageWindow);

@@ -77,7 +77,7 @@ describe("menu bar", () => {
     click("Dark");
     expect(ctx.command).toHaveBeenCalledWith({ type: "next" });
     expect(ctx.command).toHaveBeenCalledWith({ type: "blackout", on: false });
-    expect(ctx.command).toHaveBeenCalledWith(expect.objectContaining({ type: "saveSettings", settings: expect.objectContaining({ stageDisplayId: 2 }) }));
+    expect(ctx.command).toHaveBeenCalledWith(expect.objectContaining({ type: "saveSettings", settings: expect.objectContaining({ stageOff: false, stageDisplayId: 2 }) }));
     expect(ctx.command).toHaveBeenCalledWith(expect.objectContaining({ type: "saveSettings", settings: expect.objectContaining({ theme: "dark" }) }));
     expect(find(menu, "Projector")!.checked).toBe(false);
     expect(find(menu, "Automatic")!.checked).toBe(true);
@@ -92,5 +92,12 @@ describe("menu bar", () => {
     expect(ctx.ui).toHaveBeenCalledWith("pastePlan");
     expect(ctx.ui).toHaveBeenCalledWith("stop");
     expect(ctx.openLink).toHaveBeenCalledWith(expect.stringContaining("github.com/Psarmmiey/service-timer"));
+  });
+
+  it("ticks No Screen, and nothing else, when the stage screen is off", () => {
+    const ctx = context({ settings: { ...context().settings, stageOff: true, stageDisplayId: 2 } });
+    const view = menuTemplate(ctx).find((entry) => entry.label === "View")!.submenu as MenuItemConstructorOptions[];
+    const screens = view.find((entry) => entry.label === "Show the Timer On")!.submenu as MenuItemConstructorOptions[];
+    expect(screens.filter((entry) => entry.checked).map((entry) => entry.label)).toEqual(["No Screen"]);
   });
 });

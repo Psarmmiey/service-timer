@@ -42,6 +42,8 @@ export type Settings = {
   /** The NDI Monitor. Missing until someone has chosen feeds. */
   monitor?: MonitorSettings;
   stageDisplayId?: number;
+  /** Show the timer on no screen at all, even with a second one connected. Default off. */
+  stageOff?: boolean;
   timeUpStyle: "whole-screen" | "digits";
   pulse: boolean;
   openAtLogin: boolean;
@@ -169,7 +171,8 @@ export type DisplayOption = {
 };
 
 export type DisplayStatus = {
-  mode: "stage-window" | "single-monitor";
+  /** off: switched off in Settings, whatever screens are connected. */
+  mode: "stage-window" | "single-monitor" | "off";
   stageDisplayId?: number;
   banner?: string;
   /** Width / height of the stage screen, so the preview has the same shape (FR-9). */
