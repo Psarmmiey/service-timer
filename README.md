@@ -23,7 +23,7 @@ The installer is unsigned, so Windows SmartScreen may show a warning:
 
 The installer is per-user and does not need an administrator account. It installs in a few seconds, adds Start menu and desktop shortcuts, and opens Service Timer. Plans and settings are kept if Service Timer is uninstalled and installed again.
 
-The first time phone control is switched on, Windows may ask whether Service Timer can use the network. Choose **Allow** on private networks.
+The first time phone control or linked apps is switched on, Windows may ask whether Service Timer can use the network. Choose **Allow** on private networks.
 
 ### Portable build
 
@@ -98,6 +98,59 @@ The **Monitor** app (switch it on in Settings > Apps) watches the NDI feeds goin
 - Full-quality NDI is heavy, so use a network cable where you can. The screen with every feed uses NDI's small pictures.
 
 NDI® is a registered trademark of Vizrt NDI AB. See [ndi.video](https://ndi.video/). The NDI library is included under its own licence, found in the app's resources folder under `ndi-licence`.
+
+## Linked apps
+
+Other apps on the same network, such as Hallel, can follow the running order and the time left. They can't change anything.
+
+1. In **Settings > Linked apps**, switch on **Let other apps follow the timer** and press **Link an app**.
+2. In the other app, enter the address and the six-digit code. The code works once, for 10 minutes.
+
+A linked app reconnects by itself after a restart. Up to eight can be linked, and **Remove** unlinks one. Switching off disconnects them all but keeps the list.
+
+### For people writing an app
+
+Link once, sending the app's name and the computer's name:
+
+```
+POST /api/link/pair
+X-Service-Timer: 1
+Content-Type: application/json
+
+{ "code": "123456", "app": "My app", "name": "Church PC" }
+```
+
+The answer is `{ "key": "<64 hex characters>", "timerId": "…", "protocol": 1 }`. Keep the key safe, as it is never shown again. `timerId` stays the same for this installation. Errors are 400 (a name is missing), 401 (the code is wrong, used or out of date), 409 (eight apps are already linked) and 429 (five wrong codes in a minute).
+
+Then follow with `GET /api/link/events` and `Authorization: Bearer <key>`. It answers with server-sent events, each holding the whole state:
+
+```json
+{
+  "protocol": 1,
+  "timerId": "…",
+  "now": 1798412400000,
+  "run": { "planId": "…", "planName": "Sunday service", "date": "2026-12-27" },
+  "status": "running",
+  "paused": false,
+  "live": true,
+  "timeLeftMs": 58200,
+  "currentId": "…",
+  "nextId": "…",
+  "items": [
+    { "id": "…", "title": "Choir ministration", "minutes": 10, "status": "current", "skipped": false },
+    { "id": "…", "title": "Sermon", "minutes": 45, "status": "upcoming", "skipped": false }
+  ]
+}
+```
+
+- `status` is `idle`, `waiting`, `running`, `paused`, `overrun` or `finished`. A pause during an overrun is `overrun` with `paused: true`.
+- `now` is the timer laptop's clock. Count down from `timeLeftMs` yourself between messages while `live` is true and `paused` is false.
+- `timeLeftMs` goes below zero in an overrun, holds still while paused, and is 0 when `live` is false.
+- `currentId` and `nextId` are null when the service isn't live. `nextId` passes over skipped items, and is null when nothing is left.
+- `items` is today's running order. Each `status` is `done`, `current` or `upcoming`. Ids stay the same when an item is moved, renamed or given more time.
+- A message comes straight after connecting, after every change, and at least every 5 seconds. If nothing comes for longer than that, connect again.
+- `event: unlinked` means the app was removed: forget the key. If the connection just closes, or the answer is 404, linked apps is off or Service Timer has closed: try again later. A 401 means the key no longer works.
+- Ignore fields you don't know. `protocol` goes up only for a change that would break an app.
 
 ## Service reports
 

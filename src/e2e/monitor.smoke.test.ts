@@ -60,7 +60,7 @@ describe("NDI monitor", () => {
   it("finds the feeds on the network and lets people name them", async () => {
     expect(await control.getByRole("tab", { name: "Monitor" }).count()).toBe(0);
     await control.getByRole("button", { name: "Settings" }).click();
-    await control.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Apps" }).click();
+    await control.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Apps", exact: true }).click();
     await control.getByRole("switch", { name: "Use Monitor on this computer" }).click();
     await control.keyboard.press("Escape");
     await control.getByRole("tab", { name: "Monitor" }).click();
@@ -128,7 +128,7 @@ describe("NDI monitor", () => {
     expect(await control.getByLabel("A feed has stopped").count()).toBe(0);
     await shot("stopped-on-timer");
     await control.getByRole("button", { name: "Settings" }).click();
-    await control.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Apps" }).click();
+    await control.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Apps", exact: true }).click();
     await control.getByRole("switch", { name: "Use Stream on this computer" }).click();
     await control.keyboard.press("Escape");
     await control.getByRole("tab", { name: /^Stream/ }).click();

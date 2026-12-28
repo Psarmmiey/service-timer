@@ -1,6 +1,6 @@
-import { Bell, HelpCircle, LayoutGrid, Monitor, Moon, Power, Radio, RefreshCw, Smartphone, Sun } from "lucide-react";
+import { Bell, HelpCircle, LayoutGrid, Link2, Monitor, Moon, Power, Radio, RefreshCw, Smartphone, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { AppName, AppState, PhoneInfo, Settings } from "../../shared/ipc";
+import type { AppName, AppState, LinkedAppInfo, PhoneInfo, Settings } from "../../shared/ipc";
 import { tidyVmixUrl, type VmixSettings } from "../../shared/vmix";
 import { formatClock } from "../shared/format";
 import {
@@ -44,7 +44,7 @@ function WordingInput({ value, onCommit }: { value: string; onCommit: (value: st
   );
 }
 
-export type Section = "apps" | "stream" | "stage" | "alerts" | "phone" | "appearance" | "startup" | "updates" | "help";
+export type Section = "apps" | "stream" | "stage" | "alerts" | "phone" | "links" | "appearance" | "startup" | "updates" | "help";
 
 /** One signed-in phone, with an inline check before disconnecting it. */
 function PhoneRow({ phone, now }: { phone: PhoneInfo; now: number }) {
@@ -85,6 +85,7 @@ const SECTIONS: { id: Section; label: string; icon: typeof Monitor; timerOnly?: 
   { id: "stage", label: "Stage display", icon: Monitor, timerOnly: true },
   { id: "alerts", label: "Time up and alerts", icon: Bell, timerOnly: true },
   { id: "phone", label: "Phone control", icon: Smartphone, timerOnly: true },
+  { id: "links", label: "Linked apps", icon: Link2, timerOnly: true },
   { id: "appearance", label: "Appearance", icon: Sun },
   { id: "startup", label: "Startup and power", icon: Power },
   { id: "updates", label: "Updates", icon: RefreshCw },
@@ -182,6 +183,92 @@ function StreamSection({ state }: { state: AppState }) {
         </>
       ) : <p className="mt-3 text-xs text-zinc-500">Service Timer can only open vMix when both are on the same Windows computer.</p>}
       <p className="mt-4 text-xs text-zinc-500">Where the stream goes (YouTube, Facebook), its key and its quality are set in vMix, with the cog beside Stream. vMix doesn't let other apps change them.</p>
+    </>
+  );
+}
+
+function lastSeen(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return "last seen just now";
+  if (minutes < 60) return `last seen ${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `last seen ${hours} hour${hours === 1 ? "" : "s"} ago`;
+  const days = Math.floor(hours / 24);
+  return `last seen ${days} day${days === 1 ? "" : "s"} ago`;
+}
+
+/** One linked app, with an inline check before removing it. */
+function LinkedAppRow({ linked, now }: { linked: LinkedAppInfo; now: number }) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <li className="rounded-lg border border-zinc-200 px-3 py-2.5" data-linked-app={linked.app}>
+      <div className="flex items-center gap-3">
+        <span className={`size-2.5 shrink-0 rounded-full ${linked.connected ? "bg-emerald-500" : "bg-zinc-300 dark:bg-zinc-600"}`} aria-hidden />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-semibold">{linked.app}</div>
+          <div className="truncate text-xs text-zinc-500">{linked.name} · {linked.address} · {linked.connected ? "connected" : lastSeen(now - linked.lastSeenAt)}</div>
+        </div>
+        {confirming ? null : <Button size="sm" variant="outline" aria-label={`Remove ${linked.app} on ${linked.name}`} onClick={() => setConfirming(true)}>Remove</Button>}
+      </div>
+      {confirming ? (
+        <div className="mt-2 rounded-md bg-zinc-50 p-2.5 text-xs dark:bg-zinc-900">
+          <p className="text-zinc-600 dark:text-zinc-400">Remove {linked.app} on {linked.name}? It stops following the timer straight away, and needs a new code to link again.</p>
+          <div className="mt-2 flex flex-wrap justify-end gap-2">
+            <Button size="sm" variant="outline" onClick={() => setConfirming(false)}>Cancel</Button>
+            <Button size="sm" variant="destructive" onClick={() => send({ type: "removeLinkedApp", id: linked.id })}>Remove</Button>
+          </div>
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/** Other apps that may follow the timer, read-only. */
+function LinksSection({ state, update }: { state: AppState; update: (patch: Partial<Settings>) => void }) {
+  const { links } = state;
+  const on = Boolean(state.settings.linkedApps);
+  const full = links.apps.length >= 8;
+  const minutesLeft = Math.max(1, Math.ceil(((links.codeExpiresAt ?? state.now) - state.now) / 60_000));
+  return (
+    <>
+      <h2 className="text-base font-semibold">Linked apps</h2>
+      <Row title="Let other apps follow the timer" hint="Linked apps, such as Hallel, can see the running order and the time left. They can't change anything.">
+        <Switch aria-label="Let other apps follow the timer" checked={on} onCheckedChange={(linkedApps) => update({ linkedApps })} />
+      </Row>
+      {on && links.running ? (
+        <div className="mt-3 text-sm">
+          <div className="text-zinc-500">1. In the other app, enter this address:</div>
+          {links.urls.map((url) => <div key={url} className="mt-1 font-mono text-base font-semibold">{url}</div>)}
+          {links.error ? <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">{links.error}</p> : null}
+          <div className="mt-3 text-zinc-500">2. Then enter a code from here:</div>
+          {links.code ? (
+            <>
+              <div className="mt-1 font-mono text-3xl font-bold tracking-[0.3em]" aria-label="Link code">{links.code}</div>
+              <div className="mt-2 flex items-center gap-3">
+                <Button onClick={() => send({ type: "cancelLinkCode" })}>Cancel</Button>
+                <span className="text-xs text-zinc-500">Works once, for the next {minutesLeft} min.</span>
+              </div>
+            </>
+          ) : (
+            <div className="mt-2 flex items-center gap-3">
+              <Button disabled={full} onClick={() => send({ type: "newLinkCode" })}>Link an app</Button>
+              {full ? <span className="text-xs text-zinc-500">Eight apps are linked, which is the most. Remove one first.</span> : null}
+            </div>
+          )}
+          <p className="mt-3 text-xs text-zinc-500">If Windows asks whether Service Timer may use the network, choose Allow on private networks.</p>
+        </div>
+      ) : null}
+      {on && !links.running ? <p className="mt-3 text-sm text-amber-700 dark:text-amber-400">{links.error ?? "Starting…"}</p> : null}
+      {on || links.apps.length ? (
+        <section className="mt-6" aria-label="Apps linked to this timer">
+          <h3 className="text-sm font-semibold">Apps linked to this timer</h3>
+          {links.apps.length ? (
+            <ul className="mt-2 grid gap-2">
+              {links.apps.map((linked) => <LinkedAppRow key={linked.id} linked={linked} now={state.now} />)}
+            </ul>
+          ) : <p className="mt-1 text-xs text-zinc-500">No apps yet.</p>}
+        </section>
+      ) : null}
     </>
   );
 }
@@ -385,6 +472,7 @@ export function SettingsDialog({
               ) : null}
             </>
           ) : null}
+          {section === "links" && timerUsed ? <LinksSection state={state} update={update} /> : null}
           {section === "appearance" ? (
             <>
               <h2 className="text-base font-semibold">Appearance</h2>

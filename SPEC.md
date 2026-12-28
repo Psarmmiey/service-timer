@@ -319,6 +319,8 @@ type RunState = {
 
 - `settings.json`: stage display id, colours, pulse on/off, open at login, tray behaviour.
 
+- `linked-apps.json`: this timer's random id and the linked apps (app, computer, address, dates and the SHA-256 hash of each key, never the key). Kept apart from `settings.json` because all of the settings are sent to the windows.
+
 - Export and import a plan as a `.json` file from the editor, for backup or moving laptops.
 
 ## Edge cases and out of scope
@@ -536,3 +538,37 @@ NDI runs in its own process (`ndi-receiver`), so a crash in the NDI library can'
 Reconnect uses the Stream console's connection to vMix, which also runs for Monitor alone. The vMix input is found from its NDI name or chosen by hand. The computer vMix is on is also asked directly for its feeds, for networks that block discovery. NDI traffic is local, like phone control and vMix, and is an allowed exception to "no network at runtime". Full screen never covers the stage timer's screen.
 
 The NDI library comes from the `grandi` package's ready-built files for Windows and Mac. Its licence asks for the trademark notice and a link to ndi.video where NDI is used, its terms shown to people using the app, its licence included with the installers, and the library kept up to date.
+
+### Decision: Linked apps (27 Dec 2026)
+
+Other apps can be more useful if they know where the service is: Hallel, for example, can offer an "Up next" caption when an item has about a minute left. So there is a second way in, separate from phone control, that can only read. A phone sign-in would not do: it can control the timer, it is lost when the app restarts, and its data has no item ids. Service Timer works the same with nothing linked, never contacts a linked app, and has no code that is special to one app.
+
+**Settings.** Settings, Linked apps (shown when the Timer is on for this computer) has "Let other apps follow the timer", off by default. When on, it shows the address and Link an app, which gives a six-digit code that works once, for 10 minutes, with Cancel. Up to eight apps are listed with the computer's name, address, connected or last seen, and Remove. Switching off disconnects every app but keeps the list.
+
+**Server.** Phone control's server and port (4280, or the next free port) run when either switch is on, and turning one off never disconnects the other. Whichever is off answers 404 on all its paths. New PIN and "Disconnect and change PIN" don't affect linked apps.
+
+**Linking.** `POST /api/link/pair` swaps a code for a random 32-byte key, sent once. Only its SHA-256 hash is kept, in `linked-apps.json`. Five wrong codes a minute from one address are allowed, and ten in total cancel the code. The app and computer names are labels for the list; nothing is decided from them.
+
+**Following.** `GET /api/link/events`, with the key, sends server-sent events. Each is the whole state: the plan, status, time left, current and next item ids, and today's running order. A change is sent at once and something is sent at least every 5 seconds. The current and next ids are null unless the service is live, because Next does nothing then. An app that stops reading is skipped rather than queued for, gets the latest state when it catches up, and is cut off after about 15 seconds. The README describes the messages.
+
+**Read-only.** A key works on `/api/link/events` and nowhere else, and a phone sign-in does not work there. There is no command endpoint. Stage messages, item notes, reports, the PIN, phone names, settings, and vMix and NDI details are never sent. There are no CORS headers, and codes and keys are never logged. The link is plain HTTP on the church network, like phone control, which is acceptable because a key can only read the running order. New fields may be added; `protocol` goes up only for a change that would break an app.
+
+**Not included:** linked apps changing the timer, anything about captions, finding the timer on the network, and an MCP server.
+
+Acceptance criteria:
+
+1. With both switches off, nothing listens on the network.
+2. With only linked apps on, `/`, `/api/login`, `/api/events` and `/api/command` answer 404, and linking works.
+3. A code works once, stops after 10 minutes, and is cancelled after ten wrong tries.
+4. After Service Timer restarts, a linked app reconnects with the same key and no code.
+5. The key isn't in any file, log, or state sent to a window; only its hash is on disk, and the hash isn't sent to a window.
+6. `/api/command` with a link key answers 401 and the timer doesn't change.
+7. Next, plus 1 minute, pause, resume, skip and reorder each reach the link within 1 second, with the right `currentId`, `nextId` and `timeLeftMs`.
+8. Two changes 100 ms apart: the last state still arrives within 1 second.
+9. In an overrun `timeLeftMs` is below zero. While paused it holds still.
+10. Moving or renaming an upcoming item keeps its id. Skipping the next item changes `nextId` to the one after it.
+11. Remove closes that app's connection at once, and its key then gets 401. Other linked apps and phones stay connected.
+12. A new phone PIN, or switching phone control off, leaves linked apps connected. Switching linked apps off leaves phones connected.
+13. A slow or dropped connection from a linked app never delays the timer, the stage or phones.
+14. Saving any other setting keeps the linked apps.
+15. Two apps can follow at once, and nothing depends on what an app calls itself.
