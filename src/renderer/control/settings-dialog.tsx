@@ -342,10 +342,10 @@ export function SettingsDialog({
           {section === "stage" && timerUsed ? (
             <>
               <h2 className="text-base font-semibold">Stage display</h2>
-              <Row title="Show the timer on" hint={state.display.mode === "single-monitor" ? "No second screen is connected right now." : "Automatic uses the first screen that isn't this laptop."}>
+              <Row title="Show the timer on" hint={settings.stageOff ? "The timer still runs here and on phones, but no screen shows it." : state.display.mode === "single-monitor" ? "No second screen is connected right now." : "Automatic uses the first screen that isn't this laptop."}>
                 <Select
-                  value={settings.stageDisplayId !== undefined && state.display.displays.some((d) => d.id === settings.stageDisplayId) ? String(settings.stageDisplayId) : "automatic"}
-                  onValueChange={(value) => update({ stageDisplayId: value === "automatic" ? undefined : Number(value) })}
+                  value={settings.stageOff ? "off" : settings.stageDisplayId !== undefined && state.display.displays.some((d) => d.id === settings.stageDisplayId) ? String(settings.stageDisplayId) : "automatic"}
+                  onValueChange={(value) => update(value === "off" ? { stageOff: true } : { stageOff: false, stageDisplayId: value === "automatic" ? undefined : Number(value) })}
                 >
                   <SelectTrigger className="w-[260px]" aria-label="Stage screen"><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -353,6 +353,7 @@ export function SettingsDialog({
                     {state.display.displays.map((display) => (
                       <SelectItem key={display.id} value={String(display.id)}>{display.label}</SelectItem>
                     ))}
+                    <SelectItem value="off">No screen</SelectItem>
                   </SelectContent>
                 </Select>
               </Row>

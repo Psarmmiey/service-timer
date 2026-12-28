@@ -572,3 +572,7 @@ Acceptance criteria:
 13. A slow or dropped connection from a linked app never delays the timer, the stage or phones.
 14. Saving any other setting keeps the linked apps.
 15. Two apps can follow at once, and nothing depends on what an app calls itself.
+
+### Decision: showing the timer on no screen (28 Dec 2026)
+
+From Samuel: sometimes the timer should run without being shown anywhere, but a second screen was always taken over, and Blackout still covers it in black. "Show the timer on" (Settings, Stage display, and the View menu) now has No screen. The stage window is hidden, so the screen is free for something else, and connecting or reconnecting a screen doesn't bring it back. The countdown, phones, linked apps, reports and the chime carry on. It stays off, after a restart too, until a screen or Automatic is chosen, so the header says "Stage screen off" the whole time and opens the setting when pressed. Blackout is still the quick way to blank the stage for a moment.

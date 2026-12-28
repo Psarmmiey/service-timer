@@ -182,6 +182,7 @@ Single-key shortcuts (Space, arrows, B, M) are shown in the menu but only work w
 
 1. Connect the stage display and set Windows display mode to **Extend** with **Win+P**.
 2. Open Service Timer. The control window stays on the primary display and the stage countdown opens on the stage display.
+   To run the timer without showing it anywhere, choose **No screen** in **Settings > Stage display** or **View > Show the Timer On**. It stays off until you choose a screen again, and the header says **Stage screen off**.
 3. Check the Sunday plan and start time in the Plans editor.
 4. Keep the timer on **Idle** until the service is ready to begin. It may wait for the configured start time or start automatically.
 5. Use **Next** to advance items. Use pause and time adjustment controls only when necessary.

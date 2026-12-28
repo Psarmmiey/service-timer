@@ -107,13 +107,14 @@ export function menuTemplate(context: MenuContext): MenuItemConstructorOptions[]
   };
 
   const stageScreens: MenuItemConstructorOptions[] = [
-    { label: "Automatic", type: "radio", checked: settings.stageDisplayId === undefined, click: () => saveSettings({ stageDisplayId: undefined }) },
+    { label: "Automatic", type: "radio", checked: !settings.stageOff && settings.stageDisplayId === undefined, click: () => saveSettings({ stageOff: false, stageDisplayId: undefined }) },
     ...context.displays.map((display): MenuItemConstructorOptions => ({
       label: display.label,
       type: "radio",
-      checked: settings.stageDisplayId === display.id,
-      click: () => saveSettings({ stageDisplayId: display.id }),
+      checked: !settings.stageOff && settings.stageDisplayId === display.id,
+      click: () => saveSettings({ stageOff: false, stageDisplayId: display.id }),
     })),
+    { label: "No Screen", type: "radio", checked: Boolean(settings.stageOff), click: () => saveSettings({ stageOff: true }) },
   ];
 
   const viewMenu: MenuItemConstructorOptions = {
