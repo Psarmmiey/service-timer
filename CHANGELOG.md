@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/Psarmmiey/service-timer/compare/v0.6.0...v0.7.0) (2026-12-28)
+
+
+### New
+
+* add read-only linked apps ([#37](https://github.com/Psarmmiey/service-timer/issues/37)) ([274d067](https://github.com/Psarmmiey/service-timer/commit/274d067e4e5b37c926c24fa8ab2d70b9daec7b86))
+
 ## [0.6.0](https://github.com/Psarmmiey/service-timer/compare/v0.5.0...v0.6.0) (2026-12-24)
 
 
